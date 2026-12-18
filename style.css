@@ -1,0 +1,255 @@
+/* deb452 — one color only: #deb452. Everything else is grayscale. */
+
+:root {
+  --ink: #0b0b0b;
+  --ink-2: #1a1a1a;
+  --paper: #ffffff;
+  --paper-2: #f2f2f2;
+  --line: #e2e2e2;
+  --fg: var(--ink);
+  --bg: var(--paper);
+  --surface: var(--paper-2);
+  --accent: #deb452;
+  --accent-ink: color-mix(in srgb, var(--accent) 35%, black);
+  --radius: 14px;
+  --gap: 1rem;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #f1f1f1;
+    --bg: var(--ink);
+    --surface: var(--ink-2);
+    --line: #2c2c2c;
+    --accent-ink: color-mix(in srgb, var(--accent) 55%, white);
+  }
+}
+
+* { box-sizing: border-box; }
+
+html {
+  scroll-padding-top: env(safe-area-inset-top, 0px);
+  accent-color: var(--accent);
+}
+
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+a { color: var(--accent-ink); }
+
+/* ---------- header ---------- */
+header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .75rem 1rem;
+  padding-top: calc(.75rem + env(safe-area-inset-top, 0px));
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+
+header h1 {
+  font-size: 1.1rem;
+  margin: 0;
+  letter-spacing: .04em;
+}
+
+header h1::before {
+  content: "";
+  display: inline-block;
+  width: .7em;
+  height: .7em;
+  margin-inline-end: .5em;
+  border-radius: 30%;
+  background: var(--accent);
+  vertical-align: -0.05em;
+}
+
+#status {
+  margin-inline-start: auto;
+  font-size: .85rem;
+  opacity: .7;
+}
+
+/* ---------- buttons & inputs ---------- */
+button {
+  font: inherit;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+  border-radius: 999px;
+  padding: .5rem 1rem;
+  cursor: pointer;
+  transition: transform .15s ease, background-color .15s ease;
+}
+button:hover { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+button:active { transform: scale(.96); }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+button[type="submit"], #loadMore {
+  background: var(--accent);
+  color: #1a1200;
+  border-color: transparent;
+  font-weight: 600;
+}
+button[type="submit"]:hover, #loadMore:hover {
+  background: color-mix(in srgb, var(--accent) 85%, white);
+}
+
+input {
+  font: inherit;
+  width: 100%;
+  padding: .6rem .75rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+}
+
+label { display: block; font-size: .85rem; margin-bottom: .25rem; opacity: .8; }
+
+[role="alert"] { color: color-mix(in srgb, var(--accent) 40%, var(--fg)); min-height: 1.2em; font-size: .9rem; }
+
+/* ---------- dialogs ---------- */
+dialog {
+  border: none;
+  border-radius: var(--radius);
+  padding: 1.25rem;
+  width: min(380px, 92vw);
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: 0 20px 60px rgba(0,0,0,.35);
+}
+dialog::backdrop { background: rgba(0,0,0,.5); backdrop-filter: blur(3px); }
+
+@starting-style {
+  dialog[open] { opacity: 0; scale: .95; }
+}
+dialog {
+  transition: opacity .2s ease, scale .2s ease, overlay .2s allow-discrete, display .2s allow-discrete;
+}
+dialog:not([open]) { opacity: 0; scale: .95; }
+
+menu { display: flex; gap: .5rem; padding: 0; margin: 1rem 0 0; list-style: none; flex-wrap: wrap; }
+
+#viewer {
+  width: min(900px, 96vw);
+  background: black;
+  padding: 0;
+}
+#viewerBody { display: grid; place-items: center; max-height: 86vh; }
+#viewerBody img, #viewerBody video { max-width: 100%; max-height: 86vh; display: block; }
+#viewerClose {
+  position: absolute;
+  inset-block-start: .5rem;
+  inset-inline-end: .5rem;
+  z-index: 1;
+}
+
+/* ---------- upload ---------- */
+search { display: block; margin: 1rem; }
+#dropLabel {
+  display: grid;
+  place-items: center;
+  min-height: 7rem;
+  border: 2px dashed var(--line);
+  border-radius: var(--radius);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+#dropLabel:has(input:focus-visible) { outline: 3px solid var(--accent); }
+#dropLabel.dragging { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+#dropLabel input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+#uploadProgress {
+  display: block;
+  width: 100%;
+  margin-top: .5rem;
+  accent-color: var(--accent);
+}
+
+/* ---------- gallery ---------- */
+#gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+  margin: 1rem;
+}
+
+.card {
+  margin: 0;
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  overflow: clip;
+  background: var(--surface);
+  view-transition-class: card;
+}
+
+.card .cardOpen {
+  all: unset;
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.card img, .card video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: scale .3s ease;
+}
+.card:hover img, .card:hover video { scale: 1.04; }
+
+.card figcaption {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: .4rem;
+  padding: .3rem .5rem;
+  font-size: .7rem;
+  color: #fff;
+  background: linear-gradient(transparent, rgba(0,0,0,.65));
+  pointer-events: none;
+}
+
+#gallery:empty::after {
+  content: "nothing here yet — be the first to add something.";
+  display: block;
+  grid-column: 1 / -1;
+  text-align: center;
+  opacity: .6;
+  padding: 2rem;
+}
+
+#loadMoreWrap { text-align: center; margin: 1.5rem; }
+
+/* ---------- motion ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .card { animation: rise .35s ease both; }
+  @keyframes rise {
+    from { opacity: 0; translate: 0 8px; }
+    to   { opacity: 1; translate: 0 0; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}
+
+::view-transition-group(.card) { animation-duration: .25s; }

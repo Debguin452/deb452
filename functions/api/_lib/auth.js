@@ -1,0 +1,77 @@
+// Zero-dependency auth: PBKDF2 password hashing + signed session cookies.
+// Needs one secret in the Pages project env: SESSION_SECRET (any long random string).
+
+const enc = new TextEncoder();
+
+function toHex(buf) {
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function fromHex(hex) {
+  const arr = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < arr.length; i++) arr[i] = parseInt(hex.substr(i * 2, 2), 16);
+  return arr;
+}
+
+export async function hashPassword(password, saltHex) {
+  const salt = saltHex ? fromHex(saltHex) : crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt, iterations: 120_000, hash: 'SHA-256' },
+    key,
+    256
+  );
+  return { hash: toHex(bits), salt: toHex(salt) };
+}
+
+export async function verifyPassword(password, hashHex, saltHex) {
+  const { hash } = await hashPassword(password, saltHex);
+  // constant-time-ish compare
+  if (hash.length !== hashHex.length) return false;
+  let diff = 0;
+  for (let i = 0; i < hash.length; i++) diff |= hash.charCodeAt(i) ^ hashHex.charCodeAt(i);
+  return diff === 0;
+}
+
+async function hmac(secret, data) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(data));
+  return toHex(sig);
+}
+
+export async function createSessionCookie(env, username, days = 30) {
+  const expires = Date.now() + days * 86400_000;
+  const payload = `${username}.${expires}`;
+  const sig = await hmac(env.SESSION_SECRET, payload);
+  const value = `${payload}.${sig}`;
+  const secure = 'Secure; ';
+  return `session=${encodeURIComponent(value)}; ${secure}HttpOnly; SameSite=Lax; Path=/; Max-Age=${days * 86400}`;
+}
+
+export function clearSessionCookie() {
+  return 'session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0';
+}
+
+function getCookie(request, name) {
+  const header = request.headers.get('cookie') || '';
+  const match = header.match(new RegExp(`(?:^|; )${name}=([^;]+)`));
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+export async function getUser(request, env) {
+  const raw = getCookie(request, 'session');
+  if (!raw) return null;
+  const parts = raw.split('.');
+  if (parts.length !== 3) return null;
+  const [username, expires, sig] = parts;
+  const expected = await hmac(env.SESSION_SECRET, `${username}.${expires}`);
+  if (expected !== sig) return null;
+  if (Date.now() > Number(expires)) return null;
+  return username;
+}
+
+export function json(data, init = {}) {
+  return new Response(JSON.stringify(data), {
+    ...init,
+    headers: { 'content-type': 'application/json', ...(init.headers || {}) },
+  });
+}
