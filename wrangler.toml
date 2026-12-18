@@ -5,11 +5,11 @@ pages_build_output_dir = "."
 [[d1_databases]]
 binding = "DB"
 database_name = "deb452"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "8e01231f-ec85-4f17-9635-bd22fbaf2eac"
 
 [[kv_namespaces]]
 binding = "RATE_LIMIT"
-id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+id = "0230ad7b4f8c4777b8e9912c0bc78ff2"
 
 # Set these as *secrets* (not plain vars) in the Cloudflare Pages dashboard,
 # or with: npx wrangler pages secret put SESSION_SECRET
