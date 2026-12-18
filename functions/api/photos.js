@@ -12,8 +12,8 @@ export async function onRequestGet({ request, env }) {
 
   const cursor = new URL(request.url).searchParams.get('cursor');
   const query = cursor
-    ? env.DB.prepare('SELECT id, username, kind, created_at FROM media WHERE id < ? ORDER BY id DESC LIMIT ?').bind(Number(cursor), PAGE_SIZE)
-    : env.DB.prepare('SELECT id, username, kind, created_at FROM media ORDER BY id DESC LIMIT ?').bind(PAGE_SIZE);
+    ? env.DB.prepare("SELECT id, username, kind, created_at FROM media WHERE status = 'complete' AND id < ? ORDER BY id DESC LIMIT ?").bind(Number(cursor), PAGE_SIZE)
+    : env.DB.prepare("SELECT id, username, kind, created_at FROM media WHERE status = 'complete' ORDER BY id DESC LIMIT ?").bind(PAGE_SIZE);
 
   const { results } = await query.all();
   const items = results.map((r) => ({ id: r.id, user: r.username, kind: r.kind, createdAt: r.created_at }));

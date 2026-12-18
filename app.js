@@ -2,6 +2,7 @@
 const $ = (sel) => document.querySelector(sel);
 
 const status = $('#status');
+const landing = $('#landing');
 const loginDialog = $('#loginDialog');
 const registerDialog = $('#registerDialog');
 const app = $('#app');
@@ -12,6 +13,7 @@ const viewerBody = $('#viewerBody');
 const cardTpl = $('#cardTemplate');
 
 let cursor = null;
+let gbCursor = null;
 let me = null;
 
 // ---------------- session ----------------
@@ -23,11 +25,18 @@ async function boot() {
       enterApp();
       return;
     }
-  } catch { /* offline — fall through to login */ }
-  loginDialog.showModal();
+  } catch { /* offline — fall through to the public landing page */ }
+  showLanding();
+}
+
+function showLanding() {
+  landing.hidden = false;
+  loadPulse();
+  loadGuestbook(true);
 }
 
 function enterApp() {
+  landing.hidden = true;
   loginDialog.close();
   registerDialog.close();
   app.hidden = false;
@@ -36,6 +45,9 @@ function enterApp() {
   loadMore(true);
   subscribeToUpdates();
 }
+
+$('#openLogin').addEventListener('click', () => loginDialog.showModal());
+$('#openRegister').addEventListener('click', () => registerDialog.showModal());
 
 $('#loginForm').addEventListener('submit', async (e) => {
   const fd = new FormData(e.target);
@@ -67,6 +79,65 @@ $('#registerForm').addEventListener('submit', async (e) => {
 logoutBtn.addEventListener('click', async () => {
   await fetch('/api/auth/logout', { method: 'POST' });
   location.reload();
+});
+
+// ---------------- public landing: pulse + guestbook ----------------
+async function loadPulse() {
+  try {
+    const r = await fetch('/api/public/pulse');
+    if (!r.ok) return;
+    const d = await r.json();
+    $('#pulseUsers').textContent = d.users;
+    $('#pulseMedia').textContent = d.media;
+    $('#pulseNotes').textContent = d.notes;
+  } catch { /* landing still works without the live numbers */ }
+}
+
+async function loadGuestbook(first = false) {
+  try {
+    const url = new URL('/api/public/guestbook', location.origin);
+    if (gbCursor) url.searchParams.set('cursor', gbCursor);
+    const r = await fetch(url);
+    if (!r.ok) return;
+    const { items, nextCursor } = await r.json();
+    const list = $('#guestbookList');
+    if (first) list.innerHTML = '';
+    for (const it of items) list.append(guestbookEntry(it));
+    gbCursor = nextCursor;
+    $('#guestbookMore').hidden = !nextCursor;
+  } catch { /* leave whatever's already shown */ }
+}
+$('#guestbookMore').addEventListener('click', () => loadGuestbook());
+
+function guestbookEntry(it) {
+  const li = document.createElement('li');
+  const strong = document.createElement('strong');
+  strong.textContent = it.name;
+  const span = document.createElement('span');
+  span.textContent = it.message;
+  li.append(strong, document.createTextNode(': '), span);
+  return li;
+}
+
+$('#guestbookForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('#guestbookError');
+  err.textContent = '';
+  const name = $('#gbName').value.trim();
+  const message = $('#gbMessage').value.trim();
+  try {
+    const r = await fetch('/api/public/guestbook', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name, message }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(r.status === 429 ? 'slow down — try again later.' : (data.error || 'could not post.'));
+    $('#guestbookList').prepend(guestbookEntry(data));
+    e.target.reset();
+  } catch (ex) {
+    err.textContent = ex.message;
+  }
 });
 
 // ---------------- gallery ----------------
@@ -125,7 +196,54 @@ function openViewer(item, src) {
 $('#viewerClose').addEventListener('click', () => viewer.close());
 viewer.addEventListener('click', (e) => { if (e.target === viewer) viewer.close(); });
 
-// ---------------- upload + client-side compression ----------------
+// ---------------- upload: lossless, chunked, hash-verified ----------------
+// No re-encoding — the original bytes go through CompressionStream('gzip')
+// untouched (reversible with DecompressionStream on the way out), sliced into
+// pieces small enough for one D1 row, uploaded with a small concurrency pool,
+// and tied together by a manifest hash the server recomputes independently.
+const CHUNK_BYTES = 1_500_000;
+const UPLOAD_CONCURRENCY = 5;
+const MAX_FILE_BYTES = 300 * 1024 * 1024; // keeps one upload well inside the 5GB D1 free-tier quota
+const MAX_CHUNKS = 220;
+
+async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function manifestHashOf(hexHashes) {
+  return sha256Hex(new TextEncoder().encode(hexHashes.join('')));
+}
+
+// Runs async thunks with at most `limit` in flight at once.
+async function runPool(thunks, limit) {
+  const executing = new Set();
+  const results = [];
+  for (const thunk of thunks) {
+    const p = thunk().then((r) => { executing.delete(p); return r; }, (e) => { executing.delete(p); throw e; });
+    executing.add(p);
+    results.push(p);
+    if (executing.size >= limit) await Promise.race(executing);
+  }
+  return Promise.all(results);
+}
+
+async function postWithRetry(url, { headers, body }, attempts = 3) {
+  let lastErr;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const r = await fetch(url, { method: 'POST', headers, body });
+      if (r.ok) return r;
+      if (r.status === 409 && i < attempts - 1) continue; // hash mismatch in transit — retry the same chunk
+      throw new Error((await r.json().catch(() => ({}))).error || `upload failed (${r.status})`);
+    } catch (ex) {
+      lastErr = ex;
+      if (i < attempts - 1) await new Promise((res) => setTimeout(res, 300 * (i + 1)));
+    }
+  }
+  throw lastErr;
+}
+
 $('#file').addEventListener('change', async (e) => {
   const files = [...e.target.files];
   e.target.value = '';
@@ -133,8 +251,8 @@ $('#file').addEventListener('change', async (e) => {
 });
 
 const drop = $('#dropLabel');
-['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('dragging'); }));
-['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('dragging'); }));
+['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('dragging'); }));
+['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('dragging'); }));
 drop.addEventListener('drop', async (e) => {
   for (const file of [...e.dataTransfer.files]) await handleFile(file);
 });
@@ -145,12 +263,87 @@ async function handleFile(file) {
   err.textContent = '';
   bar.hidden = false;
   bar.value = 0;
+
+  if (file.size > MAX_FILE_BYTES) {
+    err.textContent = 'that file is bigger than the 300MB per-item cap.';
+    bar.hidden = true;
+    return;
+  }
+
+  const kind = file.type.startsWith('video/') ? 'video' : 'image';
+  let mediaId = null;
+
   try {
-    const { blob, kind } = file.type.startsWith('video/')
-      ? await compressVideo(file)
-      : await compressImage(file);
-    if (blob.size > 6 * 1024 * 1024) throw new Error('still too large after compression (6MB cap).');
-    await uploadBlob(blob, kind, (pct) => bar.value = pct);
+    const initR = await fetch('/api/upload/init', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind, mime: file.type || (kind === 'video' ? 'video/mp4' : 'image/jpeg') }),
+    });
+    if (!initR.ok) throw new Error((await initR.json().catch(() => ({}))).error || 'could not start upload.');
+    ({ mediaId } = await initR.json());
+
+    // Count bytes read from the ORIGINAL file as they pass through, for an
+    // honest progress bar — the compressed size isn't known until the end.
+    let bytesRead = 0;
+    const counter = new TransformStream({
+      transform(chunk, controller) {
+        bytesRead += chunk.byteLength;
+        bar.value = Math.min(99, Math.round((bytesRead / file.size) * 100));
+        controller.enqueue(chunk);
+      },
+    });
+
+    const compressed = file.stream().pipeThrough(counter).pipeThrough(new CompressionStream('gzip'));
+    const reader = compressed.getReader();
+
+    let idx = 0;
+    let carry = new Uint8Array(0);
+    const hashes = [];
+    const uploads = [];
+
+    const flush = (buf) => {
+      const i = idx++;
+      if (i >= MAX_CHUNKS) throw new Error('file too large once compressed — try a shorter clip.');
+      uploads.push(() => sha256Hex(buf).then((hash) => {
+        hashes[i] = hash;
+        return postWithRetry(`/api/upload/${mediaId}/chunk`, {
+          headers: { 'content-type': 'application/octet-stream', 'x-chunk-index': String(i), 'x-chunk-hash': hash },
+          body: buf,
+        });
+      }));
+    };
+
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      let data = value;
+      if (carry.length) {
+        const merged = new Uint8Array(carry.length + data.length);
+        merged.set(carry);
+        merged.set(data, carry.length);
+        data = merged;
+        carry = new Uint8Array(0);
+      }
+      let offset = 0;
+      while (data.length - offset >= CHUNK_BYTES) {
+        flush(data.slice(offset, offset + CHUNK_BYTES));
+        offset += CHUNK_BYTES;
+      }
+      carry = data.slice(offset);
+    }
+    if (carry.length) flush(carry);
+
+    await runPool(uploads, UPLOAD_CONCURRENCY);
+    bar.value = 100;
+
+    const manifestHash = await manifestHashOf(hashes);
+    const completeR = await fetch(`/api/upload/${mediaId}/complete`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chunkCount: idx, manifestHash }),
+    });
+    if (!completeR.ok) throw new Error((await completeR.json().catch(() => ({}))).error || 'upload could not be verified.');
+    renderCard(await completeR.json());
   } catch (ex) {
     err.textContent = ex.message || 'upload failed.';
   } finally {
@@ -158,83 +351,9 @@ async function handleFile(file) {
   }
 }
 
-// Downscale + re-encode to WebP on a canvas. Keeps things tiny for D1 storage.
-async function compressImage(file, maxDim = 1600, quality = 0.72) {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-  const canvas = new OffscreenCanvas(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const blob = await canvas.convertToBlob({ type: 'image/webp', quality });
-  return { blob, kind: 'image' };
-}
-
-// Re-encode video at a small size / low bitrate / short duration via MediaRecorder,
-// so it fits comfortably inside a D1 row. Audio is dropped to save space.
-async function compressVideo(file, maxDim = 640, maxSeconds = 20, bitrate = 700_000) {
-  const url = URL.createObjectURL(file);
-  const video = document.createElement('video');
-  video.src = url;
-  video.muted = true;
-  video.playsInline = true;
-  await new Promise((res) => (video.onloadedmetadata = res));
-
-  const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(video.videoWidth * scale) || maxDim;
-  canvas.height = Math.round(video.videoHeight * scale) || maxDim;
-  const ctx = canvas.getContext('2d');
-
-  const stream = canvas.captureStream(24);
-  const chunks = [];
-  const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
-    .find((m) => MediaRecorder.isTypeSupported(m)) || 'video/webm';
-  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate });
-  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-
-  const done = new Promise((res) => (rec.onstop = res));
-  video.currentTime = 0;
-  await video.play();
-  rec.start();
-
-  const start = performance.now();
-  await new Promise((res) => {
-    const tick = () => {
-      if (video.ended || (performance.now() - start) / 1000 >= maxSeconds) return res();
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      requestAnimationFrame(tick);
-    };
-    tick();
-  });
-  rec.stop();
-  video.pause();
-  URL.revokeObjectURL(url);
-  await done;
-  return { blob: new Blob(chunks, { type: mime }), kind: 'video' };
-}
-
-function uploadBlob(blob, kind, onProgress) {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/upload');
-    xhr.setRequestHeader('content-type', blob.type);
-    xhr.setRequestHeader('x-kind', kind);
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
-    xhr.onload = () => {
-      if (xhr.status === 429) return reject(new Error('slow down — upload limit reached, try again shortly.'));
-      if (xhr.status >= 300) return reject(new Error('upload rejected by server.'));
-      const item = JSON.parse(xhr.responseText);
-      renderCard(item);
-      resolve();
-    };
-    xhr.onerror = () => reject(new Error('network error.'));
-    xhr.send(blob);
-  });
-}
-
 // ---------------- live "someone posted" notifications ----------------
 // Free, serverless, fire-and-forget pub/sub via ntfy.sh — no account, no server push infra.
-// Server publishes to this topic on every successful upload (see functions/api/upload.js).
+// Server publishes to this topic on every verified upload (see functions/api/upload/[id]/complete.js).
 function subscribeToUpdates() {
   if (!('EventSource' in window)) return;
   const topic = document.querySelector('meta[name="ntfy-topic"]')?.content;

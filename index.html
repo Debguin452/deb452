@@ -20,6 +20,72 @@
   <button id="logoutBtn" type="button" hidden>log out</button>
 </header>
 
+<!-- ===================== PUBLIC LANDING (no login required) ===================== -->
+<main id="landing">
+
+  <section id="stickerRow" aria-hidden="true">
+    <svg class="sticker sticker1" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <path id="ringPath" d="M 60,60 m -42,0 a 42,42 0 1,1 84,0 a 42,42 0 1,1 -84,0" />
+      </defs>
+      <circle cx="60" cy="60" r="56" class="stickerFace" />
+      <circle cx="60" cy="60" r="56" class="stickerRing" />
+      <circle cx="60" cy="60" r="30" class="stickerInner" />
+      <text class="stickerArcText"><textPath href="#ringPath" startOffset="2">· FRIENDS ONLY · INVITE REQUIRED</textPath></text>
+      <text x="60" y="65" class="stickerCenterText">452</text>
+    </svg>
+    <svg class="sticker sticker2" viewBox="0 0 140 90" xmlns="http://www.w3.org/2000/svg">
+      <path d="M8,30 L70,8 L132,30 L132,62 L70,82 L8,62 Z" class="stickerFace" />
+      <path d="M8,30 L70,8 L132,30 L132,62 L70,82 L8,62 Z" class="stickerRing" />
+      <text x="70" y="40" class="stickerLabel">EST.</text>
+      <text x="70" y="62" class="stickerYear">2026</text>
+    </svg>
+    <svg class="sticker sticker3" viewBox="0 0 110 110" xmlns="http://www.w3.org/2000/svg">
+      <polygon points="55,4 66,30 94,22 76,46 104,55 76,64 94,88 66,80 55,106 44,80 16,88 34,64 6,55 34,46 16,22 44,30"
+        class="stickerFace" />
+      <polygon points="55,4 66,30 94,22 76,46 104,55 76,64 94,88 66,80 55,106 44,80 16,88 34,64 6,55 34,46 16,22 44,30"
+        class="stickerRing" />
+      <text x="55" y="59" class="stickerBurstText">NEW</text>
+    </svg>
+  </section>
+
+  <section id="pulse" aria-live="polite">
+    <div class="pulseCard"><strong id="pulseUsers">–</strong><span>friends</span></div>
+    <div class="pulseCard"><strong id="pulseMedia">–</strong><span>posts</span></div>
+    <div class="pulseCard"><strong id="pulseNotes">–</strong><span>guestbook notes</span></div>
+  </section>
+
+  <p class="landingBlurb">A small, private wall for a small circle of friends. Sign the guestbook below, or sign in if you've got an invite.</p>
+
+  <menu class="landingActions">
+    <button id="openLogin" type="button">sign in</button>
+    <button id="openRegister" type="button">i have an invite</button>
+  </menu>
+
+  <section id="guestbook">
+    <h2>guestbook</h2>
+    <form id="guestbookForm">
+      <p>
+        <label for="gbName">name</label>
+        <input id="gbName" name="name" maxlength="32" required>
+      </p>
+      <p>
+        <label for="gbMessage">message</label>
+        <textarea id="gbMessage" name="message" maxlength="240" rows="2" required></textarea>
+      </p>
+      <p id="guestbookError" role="alert"></p>
+      <menu>
+        <button type="submit">sign the guestbook</button>
+      </menu>
+    </form>
+    <ol id="guestbookList"></ol>
+    <p id="guestbookMoreWrap">
+      <button id="guestbookMore" type="button" hidden>show more</button>
+    </p>
+  </section>
+
+</main>
+
 <!-- ===================== LOGIN ===================== -->
 <dialog id="loginDialog">
   <form id="loginForm" method="dialog">
