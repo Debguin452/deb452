@@ -49,32 +49,67 @@ function enterApp() {
 $('#openLogin').addEventListener('click', () => loginDialog.showModal());
 $('#openRegister').addEventListener('click', () => registerDialog.showModal());
 
-$('#loginForm').addEventListener('submit', async (e) => {
-  const fd = new FormData(e.target);
-  const r = await fetch('/api/auth/login', { method: 'POST', body: JSON.stringify(Object.fromEntries(fd)), headers: { 'content-type': 'application/json' } });
-  if (!r.ok) {
-    e.preventDefault();
-    $('#loginError').textContent = r.status === 429 ? 'too many attempts — wait a bit.' : 'wrong username or password.';
-    return;
+// Reads a known {error} string when the server sent one, otherwise builds an
+// honest message from the HTTP status instead of a blanket "something went
+// wrong" — a non-JSON body here almost always means an uncaught exception on
+// the server (e.g. a missing SESSION_SECRET/INVITE_CODE secret), which is
+// exactly the case worth surfacing, not hiding.
+async function describeError(r, fallback) {
+  let data = null;
+  try { data = await r.json(); } catch { /* not JSON — treat as a raw server failure below */ }
+  if (data?.error) return data.error;
+  if (r.status === 429) return 'too many attempts — wait a bit.';
+  if (r.status >= 500) return `server error (HTTP ${r.status}) — check the Cloudflare Pages function logs and that SESSION_SECRET/INVITE_CODE are set.`;
+  return `${fallback} (HTTP ${r.status})`;
+}
+
+async function handleAuthSubmit(e, { url, errorEl, submitBtn, fallback }) {
+  // Must preventDefault() synchronously, before any await: both forms use
+  // method="dialog", and its default "close on submit" action fires as soon
+  // as the synchronous part of this handler returns — which, in an async
+  // function, is at the very first await, long before the response (or any
+  // error message) exists. Calling it late let the dialog vanish mid-request
+  // and swallow whatever #loginError/#registerError was about to say.
+  e.preventDefault();
+  errorEl.textContent = '';
+  submitBtn.disabled = true;
+  try {
+    const fd = new FormData(e.target);
+    const r = await fetch(url, {
+      method: 'POST',
+      body: JSON.stringify(Object.fromEntries(fd)),
+      headers: { 'content-type': 'application/json' },
+    });
+    if (!r.ok) {
+      errorEl.textContent = await describeError(r, fallback);
+      return;
+    }
+    me = (await r.json()).user;
+    e.target.closest('dialog').close();
+    enterApp();
+  } catch {
+    errorEl.textContent = 'network error — check your connection and try again.';
+  } finally {
+    submitBtn.disabled = false;
   }
-  me = (await r.json()).user;
-  enterApp();
-});
+}
+
+$('#loginForm').addEventListener('submit', (e) => handleAuthSubmit(e, {
+  url: '/api/auth/login',
+  errorEl: $('#loginError'),
+  submitBtn: $('#loginSubmit'),
+  fallback: 'wrong username or password.',
+}));
 
 $('#showRegister').addEventListener('click', () => { loginDialog.close(); registerDialog.showModal(); });
 $('#backToLogin').addEventListener('click', () => { registerDialog.close(); loginDialog.showModal(); });
 
-$('#registerForm').addEventListener('submit', async (e) => {
-  const fd = new FormData(e.target);
-  const r = await fetch('/api/auth/register', { method: 'POST', body: JSON.stringify(Object.fromEntries(fd)), headers: { 'content-type': 'application/json' } });
-  if (!r.ok) {
-    e.preventDefault();
-    $('#registerError').textContent = (await r.json().catch(() => ({}))).error || 'could not create account.';
-    return;
-  }
-  me = (await r.json()).user;
-  enterApp();
-});
+$('#registerForm').addEventListener('submit', (e) => handleAuthSubmit(e, {
+  url: '/api/auth/register',
+  errorEl: $('#registerError'),
+  submitBtn: $('#registerForm').querySelector('button[type="submit"]'),
+  fallback: 'could not create account.',
+}));
 
 logoutBtn.addEventListener('click', async () => {
   await fetch('/api/auth/logout', { method: 'POST' });

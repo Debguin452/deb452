@@ -97,6 +97,7 @@ button {
 button:hover { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
 button:active { transform: scale(.96); }
 button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: .55; cursor: wait; transform: none; }
 
 button[type="submit"], #loadMore {
   background: var(--accent);
