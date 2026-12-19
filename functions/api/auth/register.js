@@ -1,7 +1,8 @@
 import { enforceRateLimit } from '../_lib/ratelimit.js';
+import { INVITE_TTL_MS } from '../_lib/invite.js';
 import { hashPassword, createSessionCookie, configError, json } from '../_lib/auth.js';
 
-async function handle({ request, env }) {
+async function handle({ request, env, waitUntil }) {
   const cfgErr = configError(env, { secrets: ['SESSION_SECRET'], bindings: ['DB', 'RATE_LIMIT'] });
   if (cfgErr) return cfgErr;
 
@@ -32,10 +33,10 @@ async function handle({ request, env }) {
   const isMasterCode = !!env.INVITE_CODE && invite === env.INVITE_CODE;
 
   if (!isMasterCode) {
-    const row = await env.DB.prepare(
-      'SELECT code FROM invites WHERE code = ? AND used_by IS NULL'
-    ).bind(invite).first();
-    if (!row) return json({ error: 'bad or already-used invite code' }, { status: 403 });
+    const row = await env.DB.prepare('SELECT created_at, used_by FROM invites WHERE code = ?').bind(invite).first();
+    if (!row) return json({ error: 'This invite code is not valid. Check it or ask your friend for a new link.' }, { status: 403 });
+    if (row.used_by) return json({ error: 'This invite link was already used. Ask your friend for a new one.' }, { status: 403 });
+    if (Date.now() > row.created_at + INVITE_TTL_MS) return json({ error: 'This invite link has expired. Ask your friend for a new one.' }, { status: 403 });
   }
 
   const { hash, salt } = await hashPassword(body.password);
@@ -49,15 +50,19 @@ async function handle({ request, env }) {
       .run();
   }
 
+  if (env.NTFY_TOPIC) {
+    waitUntil(fetch(`https://ntfy.sh/${env.NTFY_TOPIC}`, { method: 'POST', body: `${username} joined the wall`, headers: { Title: 'deb452', Tags: 'tada' } }).catch(() => {}));
+  }
+
   const cookie = await createSessionCookie(env, username);
   return json({ user: username }, { headers: { 'set-cookie': cookie } });
 }
 
 export async function onRequestPost(ctx) {
   try {
-    return await handle(ctx);
+    return await handle({ request: ctx.request, env: ctx.env, waitUntil: (p) => ctx.waitUntil(p) });
   } catch (e) {
     console.error('register failed:', e);
-    return json({ error: `register failed: ${e?.message || e}` }, { status: 500 });
+    return json({ error: `Could not create the account: ${e?.message || e}` }, { status: 500 });
   }
 }

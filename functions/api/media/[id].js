@@ -12,6 +12,12 @@ export async function onRequestGet({ request, env, params }) {
   const limited = await enforceRateLimit(request, env, { name: 'media', limit: 300, windowSeconds: 60 });
   if (limited) return limited;
 
+  const dest = request.headers.get('sec-fetch-dest');
+  const site = request.headers.get('sec-fetch-site');
+  if ((dest && !['image', 'video', 'empty'].includes(dest)) || (site && site !== 'same-origin')) {
+    return new Response('forbidden', { status: 403 });
+  }
+
   const id = Number(params.id);
   const media = await env.DB.prepare(
     "SELECT mime, chunk_count FROM media WHERE id = ? AND status = 'complete'"
@@ -55,7 +61,42 @@ export async function onRequestGet({ request, env, params }) {
   return new Response(readable, {
     headers: {
       'content-type': media.mime,
-      'cache-control': 'private, max-age=31536000, immutable',
+      'cache-control': 'private, max-age=86400',
     },
   });
+}
+
+export async function onRequestDelete({ request, env, params }) {
+  const cfgErr = configError(env, { secrets: ['SESSION_SECRET'], bindings: ['DB'] });
+  if (cfgErr) return cfgErr;
+  const user = await getUser(request, env);
+  if (!user) return json({ error: 'Please sign in again.' }, { status: 401 });
+
+  const id = Number(params.id);
+  const row = await env.DB.prepare('SELECT username FROM media WHERE id = ?').bind(id).first();
+  if (!row) return json({ ok: true });
+  if (row.username !== user) return json({ error: 'You can only delete your own posts.' }, { status: 403 });
+
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM reactions WHERE media_id = ?').bind(id),
+    env.DB.prepare('DELETE FROM comments WHERE media_id = ?').bind(id),
+    env.DB.prepare('DELETE FROM media_chunks WHERE media_id = ?').bind(id),
+    env.DB.prepare('DELETE FROM media WHERE id = ?').bind(id),
+  ]);
+  return json({ ok: true });
+}
+
+export async function onRequestPatch({ request, env, params }) {
+  const cfgErr = configError(env, { secrets: ['SESSION_SECRET'], bindings: ['DB'] });
+  if (cfgErr) return cfgErr;
+  const user = await getUser(request, env);
+  if (!user) return json({ error: 'Please sign in again.' }, { status: 401 });
+
+  const id = Number(params.id);
+  const caption = String((await request.json().catch(() => null))?.caption ?? '').trim().slice(0, 300);
+  const row = await env.DB.prepare('SELECT username FROM media WHERE id = ?').bind(id).first();
+  if (!row) return json({ error: 'This post no longer exists.' }, { status: 404 });
+  if (row.username !== user) return json({ error: 'Only the person who posted can edit the caption.' }, { status: 403 });
+  await env.DB.prepare('UPDATE media SET caption = ? WHERE id = ?').bind(caption, id).run();
+  return json({ caption });
 }

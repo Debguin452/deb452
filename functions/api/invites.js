@@ -1,4 +1,5 @@
 import { enforceRateLimit } from './_lib/ratelimit.js';
+import { INVITE_TTL_MS } from './_lib/invite.js';
 import { getUser, configError, json } from './_lib/auth.js';
 
 function randomCode() {
@@ -19,7 +20,7 @@ export async function onRequestGet({ request, env }) {
   ).bind(user).all();
 
   return json({
-    items: results.map((r) => ({ code: r.code, createdAt: r.created_at, usedBy: r.used_by, usedAt: r.used_at })),
+    items: results.map((r) => ({ code: r.code, createdAt: r.created_at, usedBy: r.used_by, usedAt: r.used_at, expiresAt: r.created_at + INVITE_TTL_MS })),
   });
 }
 
@@ -48,5 +49,5 @@ export async function onRequestPost({ request, env }) {
     .bind(code, user, Date.now())
     .run();
 
-  return json({ code, createdAt: Date.now() });
+  return json({ code, createdAt: Date.now(), expiresAt: Date.now() + INVITE_TTL_MS });
 }

@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS media (
   mime          TEXT NOT NULL,
   size          INTEGER NOT NULL DEFAULT 0,   -- total gzip'd bytes, sum of all chunks
   chunk_count   INTEGER NOT NULL DEFAULT 0,
+  caption       TEXT NOT NULL DEFAULT '',
   manifest_hash TEXT,                         -- sha256 over the ordered chunk hashes
   status        TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'complete')),
   created_at    INTEGER NOT NULL
@@ -40,15 +41,6 @@ CREATE TABLE IF NOT EXISTS media_chunks (
   bytes      BLOB NOT NULL,
   size       INTEGER NOT NULL,
   PRIMARY KEY (media_id, idx)
-);
-
--- Public, no-login guestbook. Anyone can read or sign it; see
--- functions/api/public/guestbook.js for the (separate, strict) rate limits.
-CREATE TABLE IF NOT EXISTS guestbook (
-  id         INTEGER PRIMARY KEY AUTOINCREMENT,
-  name       TEXT NOT NULL,
-  message    TEXT NOT NULL,
-  created_at INTEGER NOT NULL
 );
 
 -- Friend-to-friend invite links. Anyone already on the wall can generate one
@@ -68,5 +60,23 @@ CREATE INDEX IF NOT EXISTS idx_media_created ON media (id DESC);
 CREATE INDEX IF NOT EXISTS idx_media_user ON media (username);
 CREATE INDEX IF NOT EXISTS idx_media_status ON media (status);
 CREATE INDEX IF NOT EXISTS idx_chunks_media ON media_chunks (media_id, idx);
-CREATE INDEX IF NOT EXISTS idx_guestbook_created ON guestbook (id DESC);
 CREATE INDEX IF NOT EXISTS idx_invites_creator ON invites (created_by);
+
+CREATE TABLE IF NOT EXISTS reactions (
+  media_id   INTEGER NOT NULL REFERENCES media(id),
+  username   TEXT NOT NULL REFERENCES users(username),
+  emoji      TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (media_id, username)
+);
+
+CREATE TABLE IF NOT EXISTS comments (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  media_id   INTEGER NOT NULL REFERENCES media(id),
+  username   TEXT NOT NULL REFERENCES users(username),
+  body       TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_comments_media ON comments (media_id, id);
+CREATE INDEX IF NOT EXISTS idx_reactions_media ON reactions (media_id);
