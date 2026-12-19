@@ -38,9 +38,9 @@ export async function onRequestPost({ request, env }) {
     if (!row) return json({ error: 'bad or already-used invite code' }, { status: 403 });
   }
 
-  const { hash, salt } = await hashPassword(body.password);
-  await env.DB.prepare('INSERT INTO users (username, password_hash, password_salt, created_at) VALUES (?, ?, ?, ?)')
-    .bind(username, hash, salt, Date.now())
+  const { hash, salt, iterations } = await hashPassword(body.password);
+  await env.DB.prepare('INSERT INTO users (username, password_hash, password_salt, password_iters, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(username, hash, salt, iterations, Date.now())
     .run();
 
   if (!isMasterCode) {

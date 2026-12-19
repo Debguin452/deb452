@@ -13,12 +13,12 @@ export async function onRequestPost({ request, env }) {
   if (!body?.username || !body?.password) return json({ error: 'missing fields' }, { status: 400 });
   const username = body.username.trim().toLowerCase();
 
-  const row = await env.DB.prepare('SELECT password_hash, password_salt FROM users WHERE username = ?')
+  const row = await env.DB.prepare('SELECT password_hash, password_salt, password_iters FROM users WHERE username = ?')
     .bind(username)
     .first();
   if (!row) return json({ error: 'invalid credentials' }, { status: 401 });
 
-  const ok = await verifyPassword(body.password, row.password_hash, row.password_salt);
+  const ok = await verifyPassword(body.password, row.password_hash, row.password_salt, row.password_iters);
   if (!ok) return json({ error: 'invalid credentials' }, { status: 401 });
 
   const cookie = await createSessionCookie(env, username);

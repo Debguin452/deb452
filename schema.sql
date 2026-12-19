@@ -9,11 +9,22 @@
 -- there's no automatic converter from one-blob-per-row to chunked rows.
 
 CREATE TABLE IF NOT EXISTS users (
-  username      TEXT PRIMARY KEY,
-  password_hash TEXT NOT NULL,
-  password_salt TEXT NOT NULL,
-  created_at    INTEGER NOT NULL
+  username        TEXT PRIMARY KEY,
+  password_hash   TEXT NOT NULL,
+  password_salt   TEXT NOT NULL,
+  -- PBKDF2 iteration count used for this user's hash, stored per-row so the
+  -- constant in auth.js can change later (e.g. to stay under a Workers CPU/
+  -- crypto limit) without breaking verification for accounts hashed earlier
+  -- under a different count. Defaults to 10000 for any row that predates
+  -- this column.
+  password_iters  INTEGER NOT NULL DEFAULT 10000,
+  created_at      INTEGER NOT NULL
 );
+-- Upgrading an existing deb452 install (adding this column to a users table
+-- that already exists)? Run this once, then re-run the rest of this file:
+--   ALTER TABLE users ADD COLUMN password_iters INTEGER NOT NULL DEFAULT 120000;
+-- Use 120000 there (the old hardcoded value), not 10000 — it has to match
+-- what your existing rows were actually hashed with, or nobody can log in.
 
 -- One row per uploaded file. The file's bytes live in media_chunks, split into
 -- pieces small enough for a single D1 row and a single query — see

@@ -12,19 +12,25 @@ function fromHex(hex) {
   return arr;
 }
 
-export async function hashPassword(password, saltHex) {
+// Cloudflare Workers caps PBKDF2 at 10,000 iterations (crypto.subtle.deriveBits
+// throws past that on this runtime) — new hashes use this. The count is also
+// stored per-user (see schema.sql's password_iters column) so this number can
+// change again later without breaking verification for existing accounts.
+export const PBKDF2_ITERATIONS = 10_000;
+
+export async function hashPassword(password, saltHex, iterations = PBKDF2_ITERATIONS) {
   const salt = saltHex ? fromHex(saltHex) : crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt, iterations: 120_000, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
     key,
     256
   );
-  return { hash: toHex(bits), salt: toHex(salt) };
+  return { hash: toHex(bits), salt: toHex(salt), iterations };
 }
 
-export async function verifyPassword(password, hashHex, saltHex) {
-  const { hash } = await hashPassword(password, saltHex);
+export async function verifyPassword(password, hashHex, saltHex, iterations = PBKDF2_ITERATIONS) {
+  const { hash } = await hashPassword(password, saltHex, iterations);
   // constant-time-ish compare
   if (hash.length !== hashHex.length) return false;
   let diff = 0;
