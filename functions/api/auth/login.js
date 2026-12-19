@@ -1,7 +1,10 @@
 import { enforceRateLimit } from '../_lib/ratelimit.js';
-import { verifyPassword, createSessionCookie, json } from '../_lib/auth.js';
+import { verifyPassword, createSessionCookie, configError, json } from '../_lib/auth.js';
 
 export async function onRequestPost({ request, env }) {
+  const cfgErr = configError(env, { secrets: ['SESSION_SECRET'], bindings: ['DB', 'RATE_LIMIT'] });
+  if (cfgErr) return cfgErr;
+
   // Tight limit: this is the brute-force-sensitive endpoint.
   const limited = await enforceRateLimit(request, env, { name: 'login', limit: 8, windowSeconds: 300 });
   if (limited) return limited;

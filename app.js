@@ -18,6 +18,11 @@ let me = null;
 
 // ---------------- session ----------------
 async function boot() {
+  // A friend's invite link looks like /?invite=CODE. Read it before the URL
+  // gets tidied up, so a reload or a copy-pasted link doesn't resend it.
+  const inviteFromLink = new URLSearchParams(location.search).get('invite');
+  if (inviteFromLink) history.replaceState(null, '', location.pathname);
+
   try {
     const r = await fetch('/api/auth/me');
     if (r.ok) {
@@ -27,6 +32,11 @@ async function boot() {
     }
   } catch { /* offline — fall through to the public landing page */ }
   showLanding();
+
+  if (inviteFromLink) {
+    $('#ri').value = inviteFromLink;
+    registerDialog.showModal();
+  }
 }
 
 function showLanding() {
@@ -43,6 +53,7 @@ function enterApp() {
   logoutBtn.hidden = false;
   status.textContent = `signed in as ${me}`;
   loadMore(true);
+  loadInvites();
   subscribeToUpdates();
 }
 
@@ -406,6 +417,72 @@ function subscribeToUpdates() {
     } catch { /* ignore malformed pings */ }
   };
 }
+
+// ---------------- invite a friend ----------------
+// Anyone already on the wall can mint a one-time link for someone specific —
+// see functions/api/invites.js. Single-use and attributed to whoever made it,
+// so the wall grows one friend at a time rather than however a link spreads.
+function inviteLink(code) {
+  return `${location.origin}/?invite=${code}`;
+}
+
+async function loadInvites() {
+  try {
+    const r = await fetch('/api/invites');
+    if (!r.ok) return;
+    const { items } = await r.json();
+    const list = $('#inviteList');
+    list.innerHTML = '';
+    for (const it of items) list.append(inviteEntry(it));
+  } catch { /* the panel just stays empty until the next successful load */ }
+}
+
+function inviteEntry(it) {
+  const li = document.createElement('li');
+  if (it.usedBy) {
+    const span = document.createElement('span');
+    span.className = 'inviteUsed';
+    span.textContent = `used by ${it.usedBy}`;
+    li.append(span);
+    return li;
+  }
+  const link = document.createElement('span');
+  link.className = 'inviteLink';
+  link.textContent = inviteLink(it.code);
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.textContent = 'copy';
+  copyBtn.addEventListener('click', () => copyInviteLink(it.code, copyBtn));
+  li.append(link, copyBtn);
+  return li;
+}
+
+async function copyInviteLink(code, btn) {
+  const link = inviteLink(code);
+  const original = btn.textContent;
+  try {
+    await navigator.clipboard.writeText(link);
+    btn.textContent = 'copied!';
+  } catch {
+    window.prompt('copy this link:', link);
+    btn.textContent = original;
+    return;
+  }
+  setTimeout(() => { btn.textContent = original; }, 1500);
+}
+
+$('#createInvite').addEventListener('click', async () => {
+  const err = $('#inviteError');
+  err.textContent = '';
+  try {
+    const r = await fetch('/api/invites', { method: 'POST' });
+    if (!r.ok) throw new Error(await describeError(r, 'could not create invite link.'));
+    const { code } = await r.json();
+    $('#inviteList').prepend(inviteEntry({ code, usedBy: null }));
+  } catch (ex) {
+    err.textContent = ex.message;
+  }
+});
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 

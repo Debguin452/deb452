@@ -1,4 +1,4 @@
-# deb452
+# deb452 — the wall of friends
 
 A private, friends-only photo & video wall, plus a small public landing page
 anyone can visit without an account. Plain HTML + a sliver of CSS, no
@@ -20,7 +20,7 @@ wrangler d1 execute deb452 --remote --file=./schema.sql
 
 # secrets (Pages → your project → Settings → Environment variables, or:)
 wrangler pages secret put SESSION_SECRET   # any long random string
-wrangler pages secret put INVITE_CODE      # the code your friends register with
+wrangler pages secret put INVITE_CODE      # the "master" code — the first account needs this to register
 wrangler pages secret put NTFY_TOPIC       # a random string, e.g. deb452-xk2p9q
 ```
 
@@ -29,6 +29,12 @@ Then update the `ntfy-topic` `<meta>` tag in `index.html` to match `NTFY_TOPIC`.
 Upgrading an existing deployment that used the old single-blob schema? See the
 comment at the top of `schema.sql` — the `media` table's shape changed (the
 file bytes moved out to `media_chunks`), so the old table needs dropping first.
+
+**After adding, changing, or re-typing any secret or binding, you must trigger
+a NEW deployment** (push a commit, or *Deployments → ⋯ → Retry deployment* in
+the Cloudflare dashboard) — a deployment that's already live does not pick up
+environment changes on its own. This is the single most common cause of a
+"not configured" error on first setup; see **Troubleshooting** below.
 
 ## Connecting GitHub
 
@@ -101,16 +107,76 @@ needed:
   authenticated-area limits, so a burst of landing-page traffic can't starve
   out login or upload for people who do have accounts.
 
-## Stickers
+## Invite links: friends invite friends
 
-The landing page has three small original SVG badges in a 90s-web spirit —
-a circular "friends only" seal, a ribbon-style "est. 2026" badge, and a
-starburst. These are drawn from scratch in `index.html` (plain `<svg>`
-markup, no images), not pulled from the actual old web: real GeoCities-era
-button GIFs and webring badges are mostly someone else's copyrighted or
-trademarked artwork, so rather than reproduce or download any of that, these
-are new designs that just nod at the aesthetic — monochrome, foil-ish on
-hover, no clip-art rainbow.
+The standing `INVITE_CODE` secret still works as a "master" code — handy for
+the very first account — but anyone already on the wall can also mint their
+own one-time invite link from inside the app (the **invite a friend** panel):
+
+- `POST /api/invites` (`functions/api/invites.js`) generates a random code,
+  attributed to whoever created it, and stores it in the new `invites` table.
+  The client turns it into a link — `https://your-site.pages.dev/?invite=CODE`
+  — with a copy button.
+- Opening that link pre-fills the invite-code field on the register dialog
+  and opens it automatically (`app.js`'s `boot()`), so the friend on the other
+  end doesn't need to type or even see the code.
+- `POST /api/auth/register` accepts either the master `INVITE_CODE` or an
+  unused row in `invites`; either way, using a friend-generated code marks it
+  used (`used_by`, `used_at`) so it can't be reused or passed further along —
+  the wall grows one friend at a time, attributably, rather than however far
+  a link gets forwarded.
+- Minting links is rate-limited (10/day per IP, same KV-backed limiter as
+  everything else) — it's a feature for friends, not a public signup form.
+
+## Keeping scanners and bots off the whole site
+
+`functions/_middleware.js` runs before *every* request Cloudflare Pages
+serves — static files included, since that's how Pages middleware works —
+and does two things:
+
+- **Instant ban on an unambiguous signal.** A request for a path with zero
+  legitimate reason to exist here — `.env`, `.git/config`, `wp-login.php`,
+  `id_rsa`, `.aws/`, and a couple dozen more common secret/credential-probe
+  paths — gets that IP banned on the spot. No User-Agent sniffing (that risks
+  banning a legitimate crawler or tool on a false positive); a request for one
+  of these specific paths has no innocent explanation.
+- **Throttle ban on repeated 404s.** An IP racking up 15 "not found" responses
+  within 5 minutes gets banned too, catching anything not on the explicit
+  list above (a scanner trying hundreds of random paths, for instance).
+
+A banned IP gets a bare `404` for every subsequent request, site-wide, for 30
+days — the same response a path that was never there would give, so a
+scanner gets no signal it's been singled out. Bans live in the same free
+`RATE_LIMIT` KV namespace the rate limiter already uses (`ban:<ip>`), so there's
+no new binding to set up. The 30-day TTL means a false positive (a real
+friend somehow tripping the 404 threshold) heals itself rather than being
+permanent; adjust `BAN_TTL_SECONDS`, `NOTFOUND_WINDOW_SECONDS`, and
+`NOTFOUND_BAN_THRESHOLD` at the top of the file if you want it stricter or
+looser.
+
+## Troubleshooting: "not configured" errors
+
+If sign-in or registration returns an error that starts with `not configured:`,
+the message itself names exactly which secret or binding is missing — that's
+the point of `configError()` in `functions/api/_lib/auth.js`, which checks
+before doing anything else, rather than letting a missing `SESSION_SECRET`
+throw deep inside `crypto.subtle` and turn into an opaque, non-JSON 500 that's
+hard to act on.
+
+The most common cause, even after adding the secret: **it was added to a
+deployment that was already live.** Cloudflare Pages does not retroactively
+apply environment-variable changes to a running deployment — go to
+*Deployments* and retry/redeploy (or push any commit) after adding or
+changing a secret or a binding. Also worth checking:
+
+- The secret is set for the right **environment** — Pages has separate
+  Production and Preview variable sets; `deb452.pages.dev` is Production.
+- The exact names match: `SESSION_SECRET`, `INVITE_CODE`, `NTFY_TOPIC` — and
+  the `DB` / `RATE_LIMIT` **bindings** (not secrets) are wired under
+  *Settings → Functions → Bindings*, not just present in `wrangler.toml` (that
+  file only drives bindings automatically if you deploy via `wrangler pages
+  deploy`; a dashboard/GitHub-integration deploy needs them added in the UI
+  too, at least the first time).
 
 ## Rate limiting
 
@@ -135,7 +201,7 @@ closed.
 
 - Real `<label>`s, `<dialog>` (native focus trap + `Esc` to close),
   `aria-live` status regions, visible focus rings, `prefers-reduced-motion`
-  respected everywhere (including the sticker hover animation).
+  respected everywhere.
 - Images are `loading="lazy"`; the gallery and the guestbook both page in
   batches instead of loading everything at once.
 - `view-transition` / `@starting-style` give free, GPU-cheap entrance and

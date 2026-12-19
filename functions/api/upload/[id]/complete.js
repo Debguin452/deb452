@@ -1,9 +1,18 @@
-import { getUser, json } from '../../_lib/auth.js';
+import { enforceRateLimit } from '../../_lib/ratelimit.js';
+import { getUser, configError, json } from '../../_lib/auth.js';
 import { MAX_CHUNKS, manifestHashOf } from '../../_lib/storage.js';
 
 export async function onRequestPost({ request, env, params, ctx }) {
+  const cfgErr = configError(env, { secrets: ['SESSION_SECRET'], bindings: ['DB', 'RATE_LIMIT'] });
+  if (cfgErr) return cfgErr;
+
   const user = await getUser(request, env);
   if (!user) return json({ error: 'sign in required' }, { status: 401 });
+
+  // Was missing a rate limit entirely before — one complete call per upload
+  // normally, but give retries room the same way the chunk endpoint does.
+  const limited = await enforceRateLimit(request, env, { name: 'upload-complete', limit: 60, windowSeconds: 3600 });
+  if (limited) return limited;
 
   const mediaId = Number(params.id);
   const media = await env.DB.prepare(

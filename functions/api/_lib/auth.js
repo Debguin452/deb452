@@ -75,3 +75,22 @@ export function json(data, init = {}) {
     headers: { 'content-type': 'application/json', ...(init.headers || {}) },
   });
 }
+
+// Checks that the secrets/bindings a handler needs actually exist, and fails
+// with ONE clear, specific message instead of letting a missing SESSION_SECRET
+// or an unbound D1/KV namespace throw deep inside crypto.subtle or env.DB,
+// which Cloudflare turns into an opaque, non-JSON "Internal Server Error"
+// page the client can't even parse into a useful message.
+export function configError(env, { secrets = [], bindings = [] } = {}) {
+  const missing = [...secrets, ...bindings].filter((name) => !env[name]);
+  if (!missing.length) return null;
+  return json({
+    error: `not configured: ${missing.join(', ')} missing for this environment. Secrets `
+      + '(SESSION_SECRET, INVITE_CODE, NTFY_TOPIC) go under Cloudflare Pages → your '
+      + 'project → Settings → Environment variables; bindings (DB, RATE_LIMIT) go under '
+      + 'Settings → Functions → Bindings. Check they\u2019re set for the right environment '
+      + '(Production vs Preview) — and after adding or changing ANY of these you must '
+      + 'trigger a NEW deployment, since an already-live deployment does not pick up the '
+      + 'change on its own.',
+  }, { status: 500 });
+}

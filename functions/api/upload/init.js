@@ -1,7 +1,10 @@
 import { enforceRateLimit } from '../_lib/ratelimit.js';
-import { getUser, json } from '../_lib/auth.js';
+import { getUser, configError, json } from '../_lib/auth.js';
 
 export async function onRequestPost({ request, env }) {
+  const cfgErr = configError(env, { secrets: ['SESSION_SECRET'], bindings: ['DB', 'RATE_LIMIT'] });
+  if (cfgErr) return cfgErr;
+
   const user = await getUser(request, env);
   if (!user) return json({ error: 'sign in required' }, { status: 401 });
 

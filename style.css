@@ -162,58 +162,21 @@ menu { display: flex; gap: .5rem; padding: 0; margin: 1rem 0 0; list-style: none
   z-index: 1;
 }
 
+/* ---------- header tagline ---------- */
+.tagline {
+  margin: -.25rem 0 0;
+  font-size: .8rem;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  opacity: .6;
+}
+
 /* ---------- public landing ---------- */
 #landing { padding: 0 1rem 2rem; text-align: center; }
 
 .landingBlurb { opacity: .75; max-width: 42ch; margin: 1rem auto; }
 .landingActions { justify-content: center; }
-
-/* ---------- stickers (original artwork — a nod to old-web badges, not a copy of any) ---------- */
-#stickerRow {
-  display: flex;
-  justify-content: center;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  gap: 1.25rem;
-  margin: 1.5rem 0 .5rem;
-}
-.sticker {
-  width: 92px;
-  height: auto;
-  filter: drop-shadow(0 6px 10px rgba(0,0,0,.25));
-  transition: rotate .2s ease, scale .2s ease;
-}
-.sticker1 { rotate: -6deg; }
-.sticker2 { rotate: 4deg; width: 104px; }
-.sticker3 { rotate: -3deg; }
-#stickerRow:hover .sticker { rotate: 0deg; scale: 1.05; }
-
-.stickerFace {
-  fill: color-mix(in srgb, var(--accent) 18%, var(--bg));
-}
-.stickerRing {
-  fill: none;
-  stroke: var(--accent-ink);
-  stroke-width: 2;
-}
-.stickerInner {
-  fill: var(--accent);
-  opacity: .9;
-}
-.stickerArcText, .stickerLabel, .stickerYear, .stickerBurstText, .stickerCenterText {
-  font-family: ui-sans-serif, system-ui, sans-serif;
-  fill: var(--accent-ink);
-  letter-spacing: .08em;
-}
-.stickerArcText { font-size: 7px; font-weight: 700; }
-.stickerCenterText { font-size: 20px; font-weight: 800; text-anchor: middle; fill: var(--fg); }
-.stickerLabel { font-size: 11px; text-anchor: middle; opacity: .8; }
-.stickerYear { font-size: 20px; font-weight: 800; text-anchor: middle; fill: var(--fg); }
-.stickerBurstText { font-size: 15px; font-weight: 800; text-anchor: middle; fill: var(--fg); }
-
-@media (prefers-reduced-motion: reduce) {
-  #stickerRow:hover .sticker { rotate: inherit; scale: 1; }
-}
+.dialogHint { font-size: .85rem; opacity: .7; margin: -.5rem 0 1rem; }
 
 /* ---------- pulse ---------- */
 #pulse {
@@ -262,6 +225,38 @@ menu { display: flex; gap: .5rem; padding: 0; margin: 1rem 0 0; list-style: none
   padding: .5rem 0;
 }
 #guestbookMoreWrap { text-align: center; margin: 1rem 0 0; }
+
+/* ---------- invite a friend ---------- */
+#invitePanel {
+  margin: 2rem 1rem 1rem;
+  padding-top: 1.5rem;
+  border-top: 1px dashed var(--line);
+}
+#invitePanel h2 { font-size: 1rem; letter-spacing: .04em; opacity: .85; }
+.inviteBlurb { font-size: .85rem; opacity: .7; max-width: 46ch; }
+#inviteList {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+  display: grid;
+  gap: .5rem;
+}
+#inviteList li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .5rem .75rem;
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: .85rem;
+}
+.inviteLink {
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, monospace;
+  opacity: .85;
+}
+.inviteUsed { opacity: .55; font-style: italic; }
 
 /* ---------- upload ---------- */
 search { display: block; margin: 1rem; }

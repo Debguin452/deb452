@@ -1,5 +1,5 @@
 import { enforceRateLimit } from '../_lib/ratelimit.js';
-import { json } from '../_lib/auth.js';
+import { configError, json } from '../_lib/auth.js';
 
 const PAGE_SIZE = 20;
 const MAX_NAME = 32;
@@ -9,6 +9,9 @@ const MAX_MESSAGE = 240;
 // this is the one write endpoint open to anyone, so it gets its own small,
 // strict budget, entirely separate from the authenticated-area limits.
 export async function onRequestGet({ request, env }) {
+  const cfgErr = configError(env, { bindings: ['DB', 'RATE_LIMIT'] });
+  if (cfgErr) return cfgErr;
+
   const limited = await enforceRateLimit(request, env, { name: 'public-guestbook-read', limit: 60, windowSeconds: 60 });
   if (limited) return limited;
 
@@ -25,6 +28,9 @@ export async function onRequestGet({ request, env }) {
 }
 
 export async function onRequestPost({ request, env }) {
+  const cfgErr = configError(env, { bindings: ['DB', 'RATE_LIMIT'] });
+  if (cfgErr) return cfgErr;
+
   const limited = await enforceRateLimit(request, env, { name: 'public-guestbook-write', limit: 5, windowSeconds: 3600 });
   if (limited) return limited;
 

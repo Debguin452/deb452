@@ -51,8 +51,22 @@ CREATE TABLE IF NOT EXISTS guestbook (
   created_at INTEGER NOT NULL
 );
 
+-- Friend-to-friend invite links. Anyone already on the wall can generate one
+-- from inside the app (functions/api/invites.js); each is single-use and
+-- tied to whoever created it, so the wall grows one friend at a time instead
+-- of spreading however a link gets passed around. The static INVITE_CODE
+-- secret still works too, as a standing "master" code.
+CREATE TABLE IF NOT EXISTS invites (
+  code        TEXT PRIMARY KEY,
+  created_by  TEXT NOT NULL REFERENCES users(username),
+  created_at  INTEGER NOT NULL,
+  used_by     TEXT,
+  used_at     INTEGER
+);
+
 CREATE INDEX IF NOT EXISTS idx_media_created ON media (id DESC);
 CREATE INDEX IF NOT EXISTS idx_media_user ON media (username);
 CREATE INDEX IF NOT EXISTS idx_media_status ON media (status);
 CREATE INDEX IF NOT EXISTS idx_chunks_media ON media_chunks (media_id, idx);
 CREATE INDEX IF NOT EXISTS idx_guestbook_created ON guestbook (id DESC);
+CREATE INDEX IF NOT EXISTS idx_invites_creator ON invites (created_by);

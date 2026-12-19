@@ -1,7 +1,7 @@
 {
   "name": "deb452",
   "short_name": "deb452",
-  "description": "A private photo & video wall for me and my friends.",
+  "description": "The wall of friends — a private photo & video wall just for us.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
