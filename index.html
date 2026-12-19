@@ -4,163 +4,158 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>deb452</title>
-<meta name="description" content="A private photo and video wall for friends.">
-<meta name="theme-color" content="#0d0d0f">
-<meta name="ntfy-topic" content="deb452-friends-a1k9x">
+<meta name="description" content="The wall of friends — a private photo &amp; video wall just for us.">
+<meta name="theme-color" content="#deb452">
+<meta name="ntfy-topic" content="deb452-friends-a1k9x"> <!-- change this to your own random string -->
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%23deb452'/%3E%3C/svg%3E">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%23deb452'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
-<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
-<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
-<symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z"/></symbol>
-<symbol id="i-msg" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
-<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
-<symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM5 15V4h11"/></symbol>
-<symbol id="i-image" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4"/></symbol>
-<symbol id="i-users" viewBox="0 0 24 24"><path d="M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM2 20c0-3.5 3-6 7-6s7 2.5 7 6M17 4.5a3.5 3.5 0 010 6.5M18 14c2.5.6 4 2.6 4 6"/></symbol>
-<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3A4 4 0 0011 18.7l1-1"/></symbol>
-<symbol id="i-out" viewBox="0 0 24 24"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></symbol>
-<symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></symbol>
-<symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-7z"/></symbol>
-<symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7"/></symbol>
-<symbol id="i-retry" viewBox="0 0 24 24"><path d="M20 12a8 8 0 10-2.6 5.9M20 5v5h-5"/></symbol>
-<symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 17v-6a6 6 0 0112 0v6l2 2H4zM10 21h4"/></symbol>
-<symbol id="i-spin" viewBox="0 0 24 24"><path d="M12 3a9 9 0 019 9"/></symbol>
-</defs></svg>
 
-<section id="landing" hidden>
-  <div class="hero">
-    <div class="logo">d</div>
-    <h1>deb452</h1>
-    <p>A private wall for friends. Share photos and videos, react and comment.</p>
-    <div class="pulse" aria-live="polite">
-      <div><strong id="pUsers">–</strong><span>friends</span></div>
-      <div><strong id="pMedia">–</strong><span>posts</span></div>
-      <div><strong id="pBytes">–</strong><span>stored</span></div>
-    </div>
-    <button id="openLogin" class="btn primary big" type="button">Sign in</button>
-    <button id="openRegister" class="btn big" type="button">I have an invite</button>
-  </div>
-</section>
+<header>
+  <h1>deb452</h1>
+  <p class="tagline">the wall of friends</p>
+  <output id="status" aria-live="polite"></output>
+  <button id="logoutBtn" type="button" hidden>log out</button>
+</header>
 
-<div id="app" hidden>
-  <header class="top">
-    <div class="brand"><span class="logo sm">d</span><strong>deb452</strong></div>
-    <nav class="tabs" aria-label="Main">
-      <button data-tab="wall" type="button"><svg class="ic"><use href="#i-image"/></svg><span>Wall</span></button>
-      <button data-tab="friends" type="button"><svg class="ic"><use href="#i-users"/></svg><span>Friends</span></button>
-      <button data-tab="invite" type="button"><svg class="ic"><use href="#i-link"/></svg><span>Invite</span></button>
-    </nav>
-    <div class="acts">
-    <button id="bellBtn" class="btn ghost" type="button" aria-label="Notification settings"><svg class="ic"><use href="#i-bell"/></svg></button>
-    <button id="logoutBtn" class="btn ghost" type="button"><svg class="ic"><use href="#i-out"/></svg><span>Log out</span></button>
-    </div>
-  </header>
+<!-- ===================== PUBLIC LANDING (no login required) ===================== -->
+<main id="landing">
 
-  <main>
-    <section id="wall" class="view">
-      <div id="filter" class="chip" hidden></div>
-      <div id="grid" class="grid"></div>
-      <div id="wallState" class="state" role="status"></div>
-      <button id="more" class="btn" type="button" hidden>Show more</button>
-    </section>
-    <section id="friends" class="view" hidden>
-      <h2>Friends</h2>
-      <div id="friendList" class="list"></div>
-    </section>
-    <section id="invite" class="view" hidden>
-      <h2>Invite a friend</h2>
-      <p class="hint">Make a link for one friend. It works once, then it is used up.</p>
-      <button id="createInvite" class="btn primary" type="button"><svg class="ic"><use href="#i-plus"/></svg>Create invite link</button>
-      <div id="inviteList" class="list"></div>
-    </section>
-  </main>
+  <section id="pulse" aria-live="polite">
+    <div class="pulseCard"><strong id="pulseUsers">–</strong><span>friends</span></div>
+    <div class="pulseCard"><strong id="pulseMedia">–</strong><span>posts</span></div>
+    <div class="pulseCard"><strong id="pulseNotes">–</strong><span>guestbook notes</span></div>
+  </section>
 
-  <label id="fab" class="fab" for="file" title="Add photos or videos" aria-label="Add photos or videos">
-    <svg class="ic"><use href="#i-plus"/></svg>
-    <input id="file" type="file" accept="image/*,video/*" multiple hidden>
-  </label>
-</div>
+  <p class="landingBlurb">A private wall, just for friends. Sign the guestbook below, or sign in if a friend invited you.</p>
 
+  <menu class="landingActions">
+    <button id="openLogin" type="button">sign in</button>
+    <button id="openRegister" type="button">i have an invite</button>
+  </menu>
+
+  <section id="guestbook">
+    <h2>guestbook</h2>
+    <form id="guestbookForm">
+      <p>
+        <label for="gbName">name</label>
+        <input id="gbName" name="name" maxlength="32" required>
+      </p>
+      <p>
+        <label for="gbMessage">message</label>
+        <textarea id="gbMessage" name="message" maxlength="240" rows="2" required></textarea>
+      </p>
+      <p id="guestbookError" role="alert"></p>
+      <menu>
+        <button type="submit">sign the guestbook</button>
+      </menu>
+    </form>
+    <ol id="guestbookList"></ol>
+    <p id="guestbookMoreWrap">
+      <button id="guestbookMore" type="button" hidden>show more</button>
+    </p>
+  </section>
+
+</main>
+
+<!-- ===================== LOGIN ===================== -->
 <dialog id="loginDialog">
   <form id="loginForm">
-    <h2>Sign in</h2>
-    <label>Username<input name="username" autocomplete="username" required minlength="3" maxlength="32"></label>
-    <label>Password<input name="password" type="password" autocomplete="current-password" required minlength="8"></label>
-    <p class="err" role="alert"></p>
-    <button class="btn primary" type="submit">Sign in</button>
-    <button class="btn ghost" type="button" data-switch="registerDialog">I need an account</button>
-    <button class="btn ghost" type="button" data-close>Cancel</button>
+    <h2>sign in</h2>
+    <p>
+      <label for="u">username</label>
+      <input id="u" name="username" autocomplete="username" required minlength="3" maxlength="32">
+    </p>
+    <p>
+      <label for="p">password</label>
+      <input id="p" name="password" type="password" autocomplete="current-password" required minlength="8">
+    </p>
+    <p id="loginError" role="alert"></p>
+    <menu>
+      <button id="loginSubmit" type="submit" value="login">enter</button>
+      <button id="showRegister" type="button" value="register">need an invite account?</button>
+    </menu>
   </form>
 </dialog>
 
 <dialog id="registerDialog">
   <form id="registerForm">
-    <h2>Join with an invite</h2>
-    <label>Invite code<input id="ri" name="invite" required></label>
-    <label>Pick a username<input name="username" required minlength="3" maxlength="32" pattern="[a-zA-Z0-9_\-]+"></label>
-    <label>Pick a password<input name="password" type="password" autocomplete="new-password" required minlength="8"></label>
-    <p class="err" role="alert"></p>
-    <button class="btn primary" type="submit">Create account</button>
-    <button class="btn ghost" type="button" data-switch="loginDialog">I already have an account</button>
-    <button class="btn ghost" type="button" data-close>Cancel</button>
+    <h2>join as a friend</h2>
+    <p class="dialogHint">ask a friend who's already on the wall for an invite link — it fills the code in for you.</p>
+    <p>
+      <label for="ru">username</label>
+      <input id="ru" name="username" required minlength="3" maxlength="32" pattern="[a-zA-Z0-9_\-]+">
+    </p>
+    <p>
+      <label for="rp">password</label>
+      <input id="rp" name="password" type="password" required minlength="8">
+    </p>
+    <p>
+      <label for="ri">invite code</label>
+      <input id="ri" name="invite" required>
+    </p>
+    <p id="registerError" role="alert"></p>
+    <menu>
+      <button type="submit" value="register">create account</button>
+      <button id="backToLogin" type="button">back</button>
+    </menu>
   </form>
 </dialog>
 
-<dialog id="notifyDialog">
-  <div class="nbox">
-    <h2>Notifications</h2>
-    <p id="nStatus" class="hint"></p>
-    <button id="nToggle" class="btn primary" type="button"></button>
-    <fieldset id="nTypes">
-      <label class="chk"><input type="checkbox" data-t="posts"> New posts</label>
-      <label class="chk"><input type="checkbox" data-t="joins"> New friends joining</label>
-      <label class="chk"><input type="checkbox" data-t="comments"> Comments on my posts</label>
-    </fieldset>
-    <button id="nTest" class="btn" type="button">Send a test notification</button>
-    <p class="hint">Alerts arrive while the app is open or in the background. To get them even when it is fully closed, install the free ntfy app and subscribe to this topic:</p>
-    <div class="row"><div id="nTopic" class="grow"></div><button id="nCopy" class="btn" type="button"><svg class="ic"><use href="#i-copy"/></svg>Copy</button></div>
-    <button class="btn ghost" type="button" data-close>Close</button>
-  </div>
-</dialog>
+<!-- ===================== MAIN APP (hidden until logged in) ===================== -->
+<main id="app" hidden>
+
+  <search>
+    <form id="uploadForm">
+      <label for="file" id="dropLabel">
+        <span>drop or choose photos / videos</span>
+        <input id="file" type="file" accept="image/*,video/*" multiple capture="environment">
+      </label>
+      <progress id="uploadProgress" max="100" value="0" hidden></progress>
+      <p id="uploadError" role="alert"></p>
+    </form>
+  </search>
+
+  <section id="gallery" aria-busy="true"></section>
+
+  <p id="loadMoreWrap" hidden>
+    <button id="loadMore" type="button">show more</button>
+  </p>
+
+  <section id="invitePanel">
+    <h2>invite a friend</h2>
+    <p class="inviteBlurb">Make a link for one specific friend — it works once, then it's spent.</p>
+    <menu>
+      <button id="createInvite" type="button">create invite link</button>
+    </menu>
+    <p id="inviteError" role="alert"></p>
+    <ol id="inviteList"></ol>
+  </section>
+
+</main>
+
+<!-- card template, cloned per item -->
+<template id="cardTemplate">
+  <figure class="card">
+    <button class="cardOpen" type="button">
+      <img loading="lazy" decoding="async" alt="">
+      <video muted loop playsinline preload="metadata" hidden></video>
+    </button>
+    <figcaption>
+      <data class="who"></data>
+      <time class="when"></time>
+    </figcaption>
+  </figure>
+</template>
 
 <dialog id="viewer">
-  <div class="vwrap">
-    <div id="stage" class="stage">
-      <div id="stageLoad" class="center"><svg class="ic spin big"><use href="#i-spin"/></svg></div>
-      <div class="zoomBtns">
-        <button id="zIn" type="button" aria-label="Zoom in"><svg class="ic"><use href="#i-plus"/></svg></button>
-        <button id="zOut" type="button" aria-label="Zoom out"><svg class="ic"><use href="#i-minus"/></svg></button>
-      </div>
-    </div>
-    <aside class="panel">
-      <div class="vhead">
-        <div><strong id="vUser"></strong><small id="vTime"></small></div>
-        <button id="vDelete" class="btn danger" type="button" hidden><svg class="ic"><use href="#i-trash"/></svg><span>Delete</span></button>
-        <button id="vClose" class="btn ghost" type="button" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
-      </div>
-      <p id="capText" class="cap"></p>
-      <form id="capForm" class="cform" hidden>
-        <input id="capInput" placeholder="Add a caption (optional)" maxlength="300" autocomplete="off">
-        <button class="btn" type="submit">Save</button>
-      </form>
-      <div id="reacts" class="reacts"></div>
-      <div id="comments" class="comments" aria-live="polite"></div>
-      <form id="commentForm" class="cform">
-        <input id="commentInput" placeholder="Write a comment" maxlength="500" autocomplete="off" required>
-        <button class="btn primary" type="submit" aria-label="Send comment"><svg class="ic"><use href="#i-send"/></svg></button>
-      </form>
-    </aside>
-  </div>
+  <button id="viewerClose" type="button" autofocus>close</button>
+  <div id="viewerBody"></div>
 </dialog>
 
-<div id="toasts" class="toasts" aria-live="polite"></div>
 <script src="/app.js" type="module"></script>
 </body>
 </html>

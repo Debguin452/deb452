@@ -55,23 +55,37 @@ function isSuspicious(pathname) {
   return SUSPICIOUS_PATTERNS.some((re) => re.test(pathname));
 }
 
+// Every KV call here is wrapped to fail OPEN (let the request through,
+// ban/throttle logic just quietly skipped) rather than throwing. This runs on
+// literally every request to the site, so a KV hiccup — including the free
+// tier's daily write-quota being used up — must never turn into a site-wide
+// outage; it should just mean banning/throttling pauses until KV is healthy
+// again, not that nothing loads.
 async function isBanned(env, ip) {
-  if (!env.RATE_LIMIT) return false; // fail open — the real API endpoints already surface a clear error if this binding is missing
-  return !!(await env.RATE_LIMIT.get(`ban:${ip}`));
+  if (!env.RATE_LIMIT) return false; // the real API endpoints already surface a clear error if this binding is missing
+  try {
+    return !!(await env.RATE_LIMIT.get(`ban:${ip}`));
+  } catch {
+    return false;
+  }
 }
 
 async function ban(env, ip) {
   if (!env.RATE_LIMIT) return;
-  await env.RATE_LIMIT.put(`ban:${ip}`, String(Date.now()), { expirationTtl: BAN_TTL_SECONDS });
+  try {
+    await env.RATE_LIMIT.put(`ban:${ip}`, String(Date.now()), { expirationTtl: BAN_TTL_SECONDS });
+  } catch { /* can't record the ban — nothing more to do than not crash */ }
 }
 
 async function recordNotFound(env, ip) {
   if (!env.RATE_LIMIT) return;
-  const bucket = Math.floor(Date.now() / 1000 / NOTFOUND_WINDOW_SECONDS);
-  const key = `nf:${ip}:${bucket}`;
-  const current = parseInt((await env.RATE_LIMIT.get(key)) || '0', 10) + 1;
-  await env.RATE_LIMIT.put(key, String(current), { expirationTtl: NOTFOUND_WINDOW_SECONDS + 5 });
-  if (current >= NOTFOUND_BAN_THRESHOLD) await ban(env, ip);
+  try {
+    const bucket = Math.floor(Date.now() / 1000 / NOTFOUND_WINDOW_SECONDS);
+    const key = `nf:${ip}:${bucket}`;
+    const current = parseInt((await env.RATE_LIMIT.get(key)) || '0', 10) + 1;
+    await env.RATE_LIMIT.put(key, String(current), { expirationTtl: NOTFOUND_WINDOW_SECONDS + 5 });
+    if (current >= NOTFOUND_BAN_THRESHOLD) await ban(env, ip);
+  } catch { /* skip this round of throttle-tracking rather than crash the request */ }
 }
 
 export async function onRequest({ request, env, next }) {

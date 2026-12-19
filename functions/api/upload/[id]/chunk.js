@@ -1,18 +1,23 @@
-import { enforceRateLimit } from '../../_lib/ratelimit.js';
 import { getUser, configError, json } from '../../_lib/auth.js';
 import { CHUNK_BYTES, MAX_CHUNKS, sha256Hex } from '../../_lib/storage.js';
 
+// Deliberately NOT KV-rate-limited, unlike every other endpoint: a single big
+// upload can hit this a few hundred times (up to MAX_CHUNKS), and Cloudflare's
+// free KV tier only allows 1,000 writes/day total — one or two large uploads
+// were enough to exhaust it and take the whole site down (every endpoint
+// that calls enforceRateLimit started throwing once KV writes started
+// failing). This endpoint is already structurally bounded instead: a chunk
+// can only be written against a 'pending' upload the caller owns (so you
+// can't call this at all without first succeeding at the rate-limited
+// /api/upload/init), and MAX_CHUNKS caps how many chunks any one upload can
+// have. See functions/api/_lib/ratelimit.js for the KV-failure fail-open fix
+// that also protects every other endpoint from a repeat of this.
 export async function onRequestPost({ request, env, params }) {
-  const cfgErr = configError(env, { secrets: ['SESSION_SECRET'], bindings: ['DB', 'RATE_LIMIT'] });
+  const cfgErr = configError(env, { secrets: ['SESSION_SECRET'], bindings: ['DB'] });
   if (cfgErr) return cfgErr;
 
   const user = await getUser(request, env);
   if (!user) return json({ error: 'sign in required' }, { status: 401 });
-
-  // A big upload is a few hundred chunks, plus retries — give this its own,
-  // much wider budget than the other per-endpoint limits.
-  const limited = await enforceRateLimit(request, env, { name: 'upload-chunk', limit: 1200, windowSeconds: 3600 });
-  if (limited) return limited;
 
   const mediaId = Number(params.id);
   const idx = Number(request.headers.get('x-chunk-index'));

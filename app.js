@@ -1,623 +1,489 @@
-const $ = (s) => document.querySelector(s);
-const REACTIONS = ['❤️', '😂', '😮', '😢', '👍'];
-const NS = 'http://www.w3.org/2000/svg';
+// deb452 — plain client, no framework, no build step needed to run it.
+const $ = (sel) => document.querySelector(sel);
 
-function h(tag, props = {}, ...kids) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k === 'class') e.className = v;
-    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-    else if (v != null) e.setAttribute(k, v);
-  }
-  e.append(...kids.flat().filter((x) => x != null));
-  return e;
-}
+const status = $('#status');
+const landing = $('#landing');
+const loginDialog = $('#loginDialog');
+const registerDialog = $('#registerDialog');
+const app = $('#app');
+const logoutBtn = $('#logoutBtn');
+const gallery = $('#gallery');
+const viewer = $('#viewer');
+const viewerBody = $('#viewerBody');
+const cardTpl = $('#cardTemplate');
 
-function icon(name, cls = '') {
-  const s = document.createElementNS(NS, 'svg');
-  s.setAttribute('class', `ic ${cls}`);
-  s.innerHTML = `<use href="#i-${name}"/>`;
-  return s;
-}
-
-function toast(msg, kind = 'ok', ms = 3500) {
-  const t = h('div', { class: `toast ${kind}` }, icon(kind === 'err' ? 'x' : kind === 'warn' ? 'link' : 'check'), msg);
-  $('#toasts').append(t);
-  setTimeout(() => t.remove(), ms);
-}
-
-async function busy(btn, fn) {
-  const spin = icon('spin', 'spin');
-  btn.disabled = true;
-  btn.prepend(spin);
-  try { return await fn(); } finally { spin.remove(); btn.disabled = false; }
-}
-
-async function api(url, method = 'GET', data) {
-  let r;
-  try {
-    r = await fetch(url, {
-      method,
-      headers: data ? { 'content-type': 'application/json' } : undefined,
-      body: data ? JSON.stringify(data) : undefined,
-    });
-  } catch {
-    throw new Error('No connection. Check your internet and try again.');
-  }
-  const j = await r.json().catch(() => null);
-  if (!r.ok) {
-    throw new Error(j?.error || (r.status === 429 ? 'Too many tries. Wait a minute and try again.' : `Server problem (${r.status}). Please try again.`));
-  }
-  return j;
-}
-
-const ago = (ts) => {
-  const s = Math.max(1, Math.floor((Date.now() - ts) / 1000));
-  for (const [n, l] of [[31536000, 'y'], [2592000, 'mo'], [86400, 'd'], [3600, 'h'], [60, 'm']]) if (s >= n) return `${Math.floor(s / n)}${l} ago`;
-  return 'just now';
-};
-
-let me = null;
-let tab = 'wall';
-let filterUser = null;
 let cursor = null;
-const seen = new Map();
+let gbCursor = null;
+let me = null;
 
-document.addEventListener('contextmenu', (e) => { if (e.target.closest('.tile, .stage')) e.preventDefault(); });
-document.addEventListener('dragstart', (e) => { if (e.target.closest('.tile, .stage')) e.preventDefault(); });
-
+// ---------------- session ----------------
 async function boot() {
-  const code = new URLSearchParams(location.search).get('invite');
-  if (code) history.replaceState(null, '', location.pathname);
+  // A friend's invite link looks like /?invite=CODE. Read it before the URL
+  // gets tidied up, so a reload or a copy-pasted link doesn't resend it.
+  const inviteFromLink = new URLSearchParams(location.search).get('invite');
+  if (inviteFromLink) history.replaceState(null, '', location.pathname);
+
   try {
     const r = await fetch('/api/auth/me');
-    if (r.ok) { me = (await r.json()).user; return enterApp(); }
-  } catch { /* offline: show the landing page */ }
-  $('#landing').hidden = false;
+    if (r.ok) {
+      me = (await r.json()).user;
+      enterApp();
+      return;
+    }
+  } catch { /* offline — fall through to the public landing page */ }
+  showLanding();
+
+  if (inviteFromLink) {
+    $('#ri').value = inviteFromLink;
+    registerDialog.showModal();
+  }
+}
+
+function showLanding() {
+  landing.hidden = false;
   loadPulse();
-  if (code) { $('#ri').value = code; $('#registerDialog').showModal(); }
+  loadGuestbook(true);
 }
 
 function enterApp() {
-  for (const d of document.querySelectorAll('dialog')) d.close();
-  $('#landing').hidden = true;
-  $('#app').hidden = false;
-  show('wall');
-  listenForNew();
-  notices();
+  landing.hidden = true;
+  loginDialog.close();
+  registerDialog.close();
+  app.hidden = false;
+  logoutBtn.hidden = false;
+  status.textContent = `signed in as ${me}`;
+  loadMore(true);
+  loadInvites();
+  subscribeToUpdates();
 }
 
-const bytes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.round(n / 1e3)} KB`);
+$('#openLogin').addEventListener('click', () => loginDialog.showModal());
+$('#openRegister').addEventListener('click', () => registerDialog.showModal());
 
-async function loadPulse() {
+// Reads a known {error} string when the server sent one, otherwise builds an
+// honest message from the HTTP status instead of a blanket "something went
+// wrong" — a non-JSON body here almost always means an uncaught exception on
+// the server (e.g. a missing SESSION_SECRET/INVITE_CODE secret), which is
+// exactly the case worth surfacing, not hiding.
+async function describeError(r, fallback) {
+  let data = null;
+  try { data = await r.json(); } catch { /* not JSON — treat as a raw server failure below */ }
+  if (data?.error) return data.error;
+  if (r.status === 429) return 'too many attempts — wait a bit.';
+  if (r.status >= 500) return `server error (HTTP ${r.status}) — check the Cloudflare Pages function logs and that SESSION_SECRET/INVITE_CODE are set.`;
+  return `${fallback} (HTTP ${r.status})`;
+}
+
+async function handleAuthSubmit(e, { url, errorEl, submitBtn, fallback }) {
+  // Must preventDefault() synchronously, before any await: both forms use
+  // method="dialog", and its default "close on submit" action fires as soon
+  // as the synchronous part of this handler returns — which, in an async
+  // function, is at the very first await, long before the response (or any
+  // error message) exists. Calling it late let the dialog vanish mid-request
+  // and swallow whatever #loginError/#registerError was about to say.
+  e.preventDefault();
+  errorEl.textContent = '';
+  submitBtn.disabled = true;
   try {
-    const d = await (await fetch('/api/public/pulse')).json();
-    $('#pUsers').textContent = d.users;
-    $('#pMedia').textContent = d.media;
-    $('#pBytes').textContent = bytes(d.bytes);
-  } catch { /* the page works without the numbers */ }
-}
-
-function left(ts) {
-  const m = Math.round((ts - Date.now()) / 60000);
-  if (m <= 0) return null;
-  return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`;
-}
-
-async function notices() {
-  const key = `seen:${me}`;
-  let last = 0;
-  try { last = Number(localStorage.getItem(key)) || 0; localStorage.setItem(key, String(Date.now())); } catch { /* storage blocked */ }
-  try {
-    const [{ items: friends }, { items: invites }] = await Promise.all([api('/api/friends'), api('/api/invites')]);
-    const mine = new Set(invites.filter((i) => i.usedBy).map((i) => i.usedBy));
-    if (last) for (const f of friends) if (f.joinedAt > last && f.name !== me) toast(mine.has(f.name) ? `${f.name} joined with your invite link` : `${f.name} joined the wall`, 'ok', 6000);
-    for (const i of invites) {
-      if (i.usedBy) continue;
-      if (i.expiresAt < Date.now()) { if (i.expiresAt > last) toast('One of your invite links expired. Make a new one if you still need it.', 'warn', 7000); }
-      else if (i.expiresAt - Date.now() < 86400000) toast(`An invite link of yours expires in ${left(i.expiresAt)}.`, 'warn', 7000);
+    const fd = new FormData(e.target);
+    const r = await fetch(url, {
+      method: 'POST',
+      body: JSON.stringify(Object.fromEntries(fd)),
+      headers: { 'content-type': 'application/json' },
+    });
+    if (!r.ok) {
+      errorEl.textContent = await describeError(r, fallback);
+      return;
     }
-  } catch { /* notices are a bonus, never block the app */ }
-  try {
-    if (canNotify() && Notification.permission === 'default' && !localStorage.getItem('notifyTip')) {
-      localStorage.setItem('notifyTip', '1');
-      toast('Tip: tap the bell at the top to turn on notifications.', 'warn', 7000);
-    }
-  } catch { /* storage blocked */ }
+    me = (await r.json()).user;
+    e.target.closest('dialog').close();
+    enterApp();
+  } catch {
+    errorEl.textContent = 'network error — check your connection and try again.';
+  } finally {
+    submitBtn.disabled = false;
+  }
 }
 
-$('#openLogin').onclick = () => $('#loginDialog').showModal();
-$('#openRegister').onclick = () => $('#registerDialog').showModal();
-for (const b of document.querySelectorAll('[data-switch]')) b.onclick = () => { b.closest('dialog').close(); $(`#${b.dataset.switch}`).showModal(); };
-for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
+$('#loginForm').addEventListener('submit', (e) => handleAuthSubmit(e, {
+  url: '/api/auth/login',
+  errorEl: $('#loginError'),
+  submitBtn: $('#loginSubmit'),
+  fallback: 'wrong username or password.',
+}));
 
-for (const [formId, url] of [['#loginForm', '/api/auth/login'], ['#registerForm', '/api/auth/register']]) {
-  $(formId).addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const err = e.target.querySelector('.err');
-    err.textContent = '';
-    try {
-      await busy(e.submitter, async () => {
-        me = (await api(url, 'POST', Object.fromEntries(new FormData(e.target)))).user;
-      });
-      toast(`Welcome, ${me}!`);
-      enterApp();
-    } catch (ex) { err.textContent = ex.message; }
-  });
-}
+$('#showRegister').addEventListener('click', () => { loginDialog.close(); registerDialog.showModal(); });
+$('#backToLogin').addEventListener('click', () => { registerDialog.close(); loginDialog.showModal(); });
 
-$('#logoutBtn').onclick = (e) => busy(e.currentTarget, async () => {
-  await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+$('#registerForm').addEventListener('submit', (e) => handleAuthSubmit(e, {
+  url: '/api/auth/register',
+  errorEl: $('#registerError'),
+  submitBtn: $('#registerForm').querySelector('button[type="submit"]'),
+  fallback: 'could not create account.',
+}));
+
+logoutBtn.addEventListener('click', async () => {
+  await fetch('/api/auth/logout', { method: 'POST' });
   location.reload();
 });
 
-document.querySelectorAll('.tabs button').forEach((b) => { b.onclick = () => { if (b.dataset.tab === 'wall') filterUser = null; show(b.dataset.tab); }; });
-
-function show(name) {
-  tab = name;
-  for (const v of document.querySelectorAll('.view')) v.hidden = v.id !== name;
-  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
-  document.body.classList.toggle('novfab', name !== 'wall');
-  scrollTo(0, 0);
-  if (name === 'wall') loadWall(true);
-  if (name === 'friends') loadFriends();
-  if (name === 'invite') loadInvites();
+// ---------------- public landing: pulse + guestbook ----------------
+async function loadPulse() {
+  try {
+    const r = await fetch('/api/public/pulse');
+    if (!r.ok) return;
+    const d = await r.json();
+    $('#pulseUsers').textContent = d.users;
+    $('#pulseMedia').textContent = d.media;
+    $('#pulseNotes').textContent = d.notes;
+  } catch { /* landing still works without the live numbers */ }
 }
 
-function state(el, node) { el.replaceChildren(...(node ? [node] : [])); }
-const spinner = (text) => h('div', { class: 'state' }, icon('spin', 'spin big'), text);
-
-async function loadWall(reset) {
-  const grid = $('#grid');
-  const box = $('#wallState');
-  const chip = $('#filter');
-  chip.hidden = !filterUser;
-  if (filterUser) chip.replaceChildren(`Posts by ${filterUser}`, h('button', { type: 'button', 'aria-label': 'Show everyone', onclick: () => show('wall') }, icon('x')));
-  if (reset) { cursor = null; seen.clear(); grid.replaceChildren(); }
-  $('#more').hidden = true;
-  state(box, spinner('Loading…'));
+async function loadGuestbook(first = false) {
   try {
-    const u = new URL('/api/photos', location.origin);
-    if (cursor) u.searchParams.set('cursor', cursor);
-    if (filterUser) u.searchParams.set('user', filterUser);
-    const { items, nextCursor } = await api(u);
-    for (const it of items) { seen.set(it.id, it); grid.append(tile(it)); }
-    cursor = nextCursor;
-    $('#more').hidden = !nextCursor;
-    state(box, grid.children.length ? null : h('div', {}, icon('image', 'big'), h('p', {}, 'Nothing here yet. Tap the + button to add the first photo or video.')));
+    const url = new URL('/api/public/guestbook', location.origin);
+    if (gbCursor) url.searchParams.set('cursor', gbCursor);
+    const r = await fetch(url);
+    if (!r.ok) return;
+    const { items, nextCursor } = await r.json();
+    const list = $('#guestbookList');
+    if (first) list.innerHTML = '';
+    for (const it of items) list.append(guestbookEntry(it));
+    gbCursor = nextCursor;
+    $('#guestbookMore').hidden = !nextCursor;
+  } catch { /* leave whatever's already shown */ }
+}
+$('#guestbookMore').addEventListener('click', () => loadGuestbook());
+
+function guestbookEntry(it) {
+  const li = document.createElement('li');
+  const strong = document.createElement('strong');
+  strong.textContent = it.name;
+  const span = document.createElement('span');
+  span.textContent = it.message;
+  li.append(strong, document.createTextNode(': '), span);
+  return li;
+}
+
+$('#guestbookForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('#guestbookError');
+  err.textContent = '';
+  const name = $('#gbName').value.trim();
+  const message = $('#gbMessage').value.trim();
+  try {
+    const r = await fetch('/api/public/guestbook', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name, message }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(r.status === 429 ? 'slow down — try again later.' : (data.error || 'could not post.'));
+    $('#guestbookList').prepend(guestbookEntry(data));
+    e.target.reset();
   } catch (ex) {
-    state(box, h('div', {}, h('p', {}, ex.message), h('button', { class: 'btn', type: 'button', onclick: () => loadWall(reset) }, icon('retry'), 'Try again')));
+    err.textContent = ex.message;
   }
-}
-$('#more').onclick = (e) => busy(e.currentTarget, () => loadWall(false));
-
-function counts(it) {
-  return [Object.values(it.reactions || {}).reduce((a, b) => a + b, 0), it.comments || 0];
-}
-
-function tile(it) {
-  const src = `/api/media/${it.id}`;
-  const media = it.kind === 'video'
-    ? h('video', { src: `${src}#t=0.1`, muted: '', playsinline: '', preload: 'metadata', disablepictureinpicture: '' })
-    : h('img', { src, alt: `Photo by ${it.user}`, loading: 'lazy', decoding: 'async', draggable: 'false' });
-  const el = h('button', { class: 'tile load', type: 'button', 'data-id': it.id, 'aria-label': `Open post by ${it.user}` }, media);
-  const done = () => el.classList.remove('load');
-  media.addEventListener(it.kind === 'video' ? 'loadeddata' : 'load', done);
-  media.addEventListener('error', () => { done(); el.append(h('div', { class: 'cover' }, 'Could not load')); });
-  if (it.kind === 'video') el.append(h('span', { class: 'badge' }, icon('play')));
-  el.append(h('div', { class: 'meta' }, h('b', {}, it.user)));
-  paintMeta(el, it);
-  el.onclick = () => openViewer(it);
-  return el;
-}
-
-function paintMeta(el, it) {
-  const [r, c] = counts(it);
-  const meta = el.querySelector('.meta');
-  meta.querySelectorAll('span').forEach((s) => s.remove());
-  if (r) meta.append(h('span', {}, icon('heart'), String(r)));
-  if (c) meta.append(h('span', {}, icon('msg'), String(c)));
-}
-
-const refreshTile = (it) => { const el = $(`.tile[data-id="${it.id}"]`); if (el) paintMeta(el, it); };
-
-async function loadFriends() {
-  const box = $('#friendList');
-  box.replaceChildren(spinner('Loading friends…'));
-  try {
-    const { items } = await api('/api/friends');
-    box.replaceChildren(...items.map((f) => h('div', { class: 'row' },
-      h('span', { class: 'avatar' }, f.name[0]),
-      h('div', { class: 'grow' }, f.name + (f.name === me ? ' (you)' : ''), h('small', {}, `${f.posts} ${f.posts === 1 ? 'post' : 'posts'} · joined ${new Date(f.joinedAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`)),
-      f.posts ? h('button', { class: 'btn', type: 'button', onclick: () => { filterUser = f.name; show('wall'); } }, 'View') : null)));
-  } catch (ex) { box.replaceChildren(h('p', { class: 'err' }, ex.message)); }
-}
-
-const link = (code) => `${location.origin}/?invite=${code}`;
-
-async function loadInvites() {
-  const box = $('#inviteList');
-  box.replaceChildren(spinner('Loading…'));
-  try {
-    const { items } = await api('/api/invites');
-    box.replaceChildren(...items.map(inviteRow));
-  } catch (ex) { box.replaceChildren(h('p', { class: 'err' }, ex.message)); }
-}
-
-function inviteRow(it) {
-  if (it.usedBy) return h('div', { class: 'row' }, icon('check'), h('div', { class: 'grow' }, `${it.usedBy} joined`, h('small', {}, 'This link is used up')));
-  const rest = left(it.expiresAt);
-  if (!rest) return h('div', { class: 'row' }, icon('x'), h('div', { class: 'grow' }, h('span', { class: 'late' }, 'Expired'), h('small', {}, 'Nobody used this link in time. Create a new one.')));
-  const copy = h('button', { class: 'btn', type: 'button' }, icon('copy'), 'Copy');
-  copy.onclick = async () => {
-    try { await navigator.clipboard.writeText(link(it.code)); } catch { return toast('Could not copy. Press and hold the link to copy it.', 'err'); }
-    copy.replaceChildren(icon('check'), 'Copied');
-    toast('Link copied');
-    setTimeout(() => copy.replaceChildren(icon('copy'), 'Copy'), 2000);
-  };
-  return h('div', { class: 'row' }, h('div', { class: 'grow' }, link(it.code), h('small', {}, `Waiting for a friend. Expires in ${rest}.`)), copy,
-    navigator.share ? h('button', { class: 'btn', type: 'button', 'aria-label': 'Share', onclick: () => navigator.share({ url: link(it.code), title: 'Join me on deb452' }).catch(() => {}) }, icon('share')) : null);
-}
-
-$('#createInvite').onclick = (e) => busy(e.currentTarget, async () => {
-  try {
-    const { code, expiresAt } = await api('/api/invites', 'POST');
-    $('#inviteList').prepend(inviteRow({ code, expiresAt }));
-    toast('Invite link ready. It works for 7 days.');
-  } catch (ex) { toast(ex.message, 'err'); }
 });
 
-// ---------- upload ----------
-const CHUNK = 1_500_000;
-const MAX_BYTES = 300 * 1024 * 1024;
+// ---------------- gallery ----------------
+async function loadMore(first = false) {
+  gallery.ariaBusy = 'true';
+  const url = new URL('/api/photos', location.origin);
+  if (cursor) url.searchParams.set('cursor', cursor);
+  const r = await fetch(url);
+  if (!r.ok) return;
+  const { items, nextCursor } = await r.json();
+  for (const item of items) renderCard(item);
+  cursor = nextCursor;
+  $('#loadMoreWrap').hidden = !nextCursor;
+  gallery.ariaBusy = 'false';
+  if (first) gallery.hidden = false;
+}
+$('#loadMore').addEventListener('click', () => loadMore());
+
+function renderCard(item) {
+  const node = cardTpl.content.cloneNode(true);
+  const img = node.querySelector('img');
+  const video = node.querySelector('video');
+  const src = `/api/media/${item.id}`;
+  if (item.kind === 'video') {
+    video.hidden = false;
+    video.src = src;
+    img.remove();
+  } else {
+    img.src = src;
+    img.alt = `photo from ${item.user}`;
+    video.remove();
+  }
+  node.querySelector('.who').textContent = item.user;
+  node.querySelector('.who').setAttribute('value', item.user);
+  const time = node.querySelector('.when');
+  time.textContent = relTime(item.createdAt);
+  time.dateTime = new Date(item.createdAt).toISOString();
+  node.querySelector('.cardOpen').addEventListener('click', () => openViewer(item, src));
+  gallery.prepend(node);
+}
+
+function relTime(ts) {
+  const s = Math.max(1, Math.floor((Date.now() - ts) / 1000));
+  const units = [[31536000, 'y'], [2592000, 'mo'], [86400, 'd'], [3600, 'h'], [60, 'm']];
+  for (const [secs, label] of units) if (s >= secs) return `${Math.floor(s / secs)}${label} ago`;
+  return 'just now';
+}
+
+function openViewer(item, src) {
+  viewerBody.innerHTML = item.kind === 'video'
+    ? `<video src="${src}" controls autoplay playsinline></video>`
+    : `<img src="${src}" alt="">`;
+  if (document.startViewTransition) document.startViewTransition(() => viewer.showModal());
+  else viewer.showModal();
+}
+$('#viewerClose').addEventListener('click', () => viewer.close());
+viewer.addEventListener('click', (e) => { if (e.target === viewer) viewer.close(); });
+
+// ---------------- upload: lossless, chunked, hash-verified ----------------
+// No re-encoding — the original bytes go through CompressionStream('gzip')
+// untouched (reversible with DecompressionStream on the way out), sliced into
+// pieces small enough for one D1 row, uploaded with a small concurrency pool,
+// and tied together by a manifest hash the server recomputes independently.
+const CHUNK_BYTES = 1_500_000;
+const UPLOAD_CONCURRENCY = 5;
+const MAX_FILE_BYTES = 300 * 1024 * 1024; // keeps one upload well inside the 5GB D1 free-tier quota
 const MAX_CHUNKS = 220;
 
-async function sha256(bytes) {
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
+async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function pool(thunks, limit) {
-  const running = new Set();
-  const all = [];
-  for (const t of thunks) {
-    const p = t().finally(() => running.delete(p));
-    running.add(p);
-    all.push(p);
-    if (running.size >= limit) await Promise.race(running).catch(() => {});
+async function manifestHashOf(hexHashes) {
+  return sha256Hex(new TextEncoder().encode(hexHashes.join('')));
+}
+
+// Runs async thunks with at most `limit` in flight at once.
+async function runPool(thunks, limit) {
+  const executing = new Set();
+  const results = [];
+  for (const thunk of thunks) {
+    const p = thunk().then((r) => { executing.delete(p); return r; }, (e) => { executing.delete(p); throw e; });
+    executing.add(p);
+    results.push(p);
+    if (executing.size >= limit) await Promise.race(executing);
   }
-  return Promise.all(all);
+  return Promise.all(results);
 }
 
-async function post(url, init) {
-  let last;
-  for (let i = 0; i < 3; i++) {
+async function postWithRetry(url, { headers, body }, attempts = 3) {
+  let lastErr;
+  for (let i = 0; i < attempts; i++) {
     try {
-      const r = await fetch(url, { method: 'POST', ...init });
+      const r = await fetch(url, { method: 'POST', headers, body });
       if (r.ok) return r;
-      if (r.status === 409 && i < 2) continue;
-      throw new Error((await r.json().catch(() => ({}))).error || `Upload failed (${r.status})`);
+      if (r.status === 409 && i < attempts - 1) continue; // hash mismatch in transit — retry the same chunk
+      throw new Error((await r.json().catch(() => ({}))).error || `upload failed (${r.status})`);
     } catch (ex) {
-      last = ex;
-      await new Promise((res) => setTimeout(res, 400 * (i + 1)));
+      lastErr = ex;
+      if (i < attempts - 1) await new Promise((res) => setTimeout(res, 300 * (i + 1)));
     }
   }
-  throw last;
-}
-
-async function sendFile(file, onProgress) {
-  const kind = file.type.startsWith('video/') ? 'video' : 'image';
-  const init = await api('/api/upload/init', 'POST', { kind, mime: file.type || (kind === 'video' ? 'video/mp4' : 'image/jpeg') });
-  const id = init.mediaId;
-  let read = 0;
-  const count = new TransformStream({ transform(c, ctl) { read += c.byteLength; onProgress(Math.min(99, Math.round((read / file.size) * 100))); ctl.enqueue(c); } });
-  const reader = file.stream().pipeThrough(count).pipeThrough(new CompressionStream('gzip')).getReader();
-  const hashes = [];
-  const jobs = [];
-  let idx = 0;
-  let carry = new Uint8Array(0);
-  const flush = (buf) => {
-    const i = idx++;
-    if (i >= MAX_CHUNKS) throw new Error('This file is too big. Try a shorter clip.');
-    jobs.push(() => sha256(buf).then((hash) => { hashes[i] = hash; return post(`/api/upload/${id}/chunk`, { headers: { 'content-type': 'application/octet-stream', 'x-chunk-index': String(i), 'x-chunk-hash': hash }, body: buf }); }));
-  };
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    let data = value;
-    if (carry.length) { const m = new Uint8Array(carry.length + data.length); m.set(carry); m.set(data, carry.length); data = m; carry = new Uint8Array(0); }
-    let o = 0;
-    while (data.length - o >= CHUNK) { flush(data.slice(o, o + CHUNK)); o += CHUNK; }
-    carry = data.slice(o);
-  }
-  if (carry.length) flush(carry);
-  await pool(jobs, 5);
-  const manifestHash = await sha256(new TextEncoder().encode(hashes.join('')));
-  return api(`/api/upload/${id}/complete`, 'POST', { chunkCount: idx, manifestHash });
+  throw lastErr;
 }
 
 $('#file').addEventListener('change', async (e) => {
   const files = [...e.target.files];
   e.target.value = '';
-  for (const f of files) await queueUpload(f);
+  for (const file of files) await handleFile(file);
 });
 
-async function queueUpload(file) {
-  const grid = $('#grid');
-  const preview = file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
-  const label = h('span', {}, 'Waiting…');
-  const cover = h('div', { class: 'cover' }, icon('spin', 'spin big'), label);
-  const el = h('div', { class: 'tile' }, preview ? h('img', { src: preview, alt: '' }) : null, cover);
-  grid.prepend(el);
-  state($('#wallState'), null);
-  el.scrollIntoView({ block: 'nearest' });
-  if (file.size > MAX_BYTES) return failTile(el, file, 'Too big (300 MB max)');
+const drop = $('#dropLabel');
+['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('dragging'); }));
+['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('dragging'); }));
+drop.addEventListener('drop', async (e) => {
+  for (const file of [...e.dataTransfer.files]) await handleFile(file);
+});
+
+async function handleFile(file) {
+  const bar = $('#uploadProgress');
+  const err = $('#uploadError');
+  err.textContent = '';
+  bar.hidden = false;
+  bar.value = 0;
+
+  if (file.size > MAX_FILE_BYTES) {
+    err.textContent = 'that file is bigger than the 300MB per-item cap.';
+    bar.hidden = true;
+    return;
+  }
+
+  const kind = file.type.startsWith('video/') ? 'video' : 'image';
+  let mediaId = null;
+
   try {
-    label.textContent = 'Uploading 0%';
-    const res = await sendFile(file, (p) => { label.textContent = `Uploading ${p}%`; });
-    label.textContent = 'Finishing…';
-    const it = { id: res.id, user: me, kind: res.kind, caption: '', createdAt: res.createdAt, comments: 0, reactions: {}, mine: null };
-    seen.set(it.id, it);
-    el.replaceWith(tile(it));
-    toast('Posted! Your friends can see it now.');
+    const initR = await fetch('/api/upload/init', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind, mime: file.type || (kind === 'video' ? 'video/mp4' : 'image/jpeg') }),
+    });
+    if (!initR.ok) throw new Error((await initR.json().catch(() => ({}))).error || 'could not start upload.');
+    ({ mediaId } = await initR.json());
+
+    // Count bytes read from the ORIGINAL file as they pass through, for an
+    // honest progress bar — the compressed size isn't known until the end.
+    let bytesRead = 0;
+    const counter = new TransformStream({
+      transform(chunk, controller) {
+        bytesRead += chunk.byteLength;
+        bar.value = Math.min(99, Math.round((bytesRead / file.size) * 100));
+        controller.enqueue(chunk);
+      },
+    });
+
+    const compressed = file.stream().pipeThrough(counter).pipeThrough(new CompressionStream('gzip'));
+    const reader = compressed.getReader();
+
+    let idx = 0;
+    let carry = new Uint8Array(0);
+    const hashes = [];
+    const uploads = [];
+
+    const flush = (buf) => {
+      const i = idx++;
+      if (i >= MAX_CHUNKS) throw new Error('file too large once compressed — try a shorter clip.');
+      uploads.push(() => sha256Hex(buf).then((hash) => {
+        hashes[i] = hash;
+        return postWithRetry(`/api/upload/${mediaId}/chunk`, {
+          headers: { 'content-type': 'application/octet-stream', 'x-chunk-index': String(i), 'x-chunk-hash': hash },
+          body: buf,
+        });
+      }));
+    };
+
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      let data = value;
+      if (carry.length) {
+        const merged = new Uint8Array(carry.length + data.length);
+        merged.set(carry);
+        merged.set(data, carry.length);
+        data = merged;
+        carry = new Uint8Array(0);
+      }
+      let offset = 0;
+      while (data.length - offset >= CHUNK_BYTES) {
+        flush(data.slice(offset, offset + CHUNK_BYTES));
+        offset += CHUNK_BYTES;
+      }
+      carry = data.slice(offset);
+    }
+    if (carry.length) flush(carry);
+
+    await runPool(uploads, UPLOAD_CONCURRENCY);
+    bar.value = 100;
+
+    const manifestHash = await manifestHashOf(hashes);
+    const completeR = await fetch(`/api/upload/${mediaId}/complete`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chunkCount: idx, manifestHash }),
+    });
+    if (!completeR.ok) throw new Error((await completeR.json().catch(() => ({}))).error || 'upload could not be verified.');
+    renderCard(await completeR.json());
   } catch (ex) {
-    failTile(el, file, ex.message || 'Upload failed');
+    err.textContent = ex.message || 'upload failed.';
+  } finally {
+    bar.hidden = true;
   }
 }
 
-function failTile(el, file, msg) {
-  el.classList.add('fail');
-  el.querySelector('.cover').replaceChildren(msg,
-    h('button', { class: 'btn', type: 'button', onclick: () => { el.remove(); queueUpload(file); } }, icon('retry'), 'Try again'),
-    h('button', { class: 'btn ghost', type: 'button', onclick: () => el.remove() }, 'Remove'));
-}
-
-async function pullNew() {
-  if (tab !== 'wall' || filterUser) return;
-  const { items } = await api('/api/photos');
-  for (const it of items.filter((i) => !seen.has(i.id)).reverse()) { seen.set(it.id, it); $('#grid').prepend(tile(it)); }
-}
-
-const defaults = { on: false, posts: true, joins: true, comments: true };
-const prefs = () => { try { return { ...defaults, ...JSON.parse(localStorage.getItem('notify') || '{}') }; } catch { return { ...defaults }; } };
-const savePrefs = (p) => { try { localStorage.setItem('notify', JSON.stringify(p)); } catch { /* storage blocked */ } };
-const canNotify = () => 'Notification' in window && 'serviceWorker' in navigator;
-const isOn = () => canNotify() && Notification.permission === 'granted' && prefs().on;
-
-async function systemNotify(text, type, force) {
-  if (!isOn() || (!force && !prefs()[type])) return false;
-  const reg = await navigator.serviceWorker.ready;
-  await reg.showNotification('deb452', { body: text, tag: type });
-  return true;
-}
-
-async function alertUser(text, type) {
-  if (!prefs()[type]) return;
-  if (document.hidden) { await systemNotify(text, type).catch(() => {}); return; }
-  toast(text, 'ok', 6000);
-}
-
-function paintNotify() {
-  const p = prefs();
-  const perm = canNotify() ? Notification.permission : 'unsupported';
-  const on = isOn();
-  const btn = $('#nToggle');
-  btn.hidden = perm === 'unsupported' || perm === 'denied';
-  btn.replaceChildren(icon('bell'), on ? 'Turn off notifications' : 'Turn on notifications');
-  $('#nStatus').textContent = perm === 'unsupported'
-    ? "This browser can't show notifications. On iPhone or iPad, add this site to your Home Screen first, then open it from there."
-    : perm === 'denied'
-      ? "Notifications are blocked for this site. Open your browser's site settings, allow notifications, then come back here."
-      : on ? 'Notifications are on for this device.' : 'Notifications are off. Turn them on to hear about new posts, friends and comments.';
-  document.querySelectorAll('#nTypes input').forEach((i) => { i.checked = p[i.dataset.t]; i.disabled = !on; });
-  $('#nTest').disabled = !on;
-  $('#bellBtn').classList.toggle('on', on);
-}
-
-$('#bellBtn').onclick = () => { paintNotify(); $('#nTopic').textContent = document.querySelector('meta[name="ntfy-topic"]')?.content || ''; $('#notifyDialog').showModal(); };
-$('#nToggle').onclick = (e) => busy(e.currentTarget, async () => {
-  const p = prefs();
-  if (isOn()) { p.on = false; savePrefs(p); toast('Notifications turned off'); }
-  else if ((await Notification.requestPermission()) === 'granted') { p.on = true; savePrefs(p); toast('Notifications are on'); }
-  else toast('Permission was not given. You can change this in your browser settings.', 'warn', 6000);
-  paintNotify();
-});
-document.querySelectorAll('#nTypes input').forEach((i) => { i.onchange = () => { const p = prefs(); p[i.dataset.t] = i.checked; savePrefs(p); }; });
-$('#nTest').onclick = (e) => busy(e.currentTarget, async () => {
-  try { await systemNotify('This is a test. Notifications work!', 'posts', true); toast('Test sent. Check your notifications.'); }
-  catch { toast('Could not show a notification on this device.', 'err'); }
-});
-$('#nCopy').onclick = async () => {
-  try { await navigator.clipboard.writeText($('#nTopic').textContent); toast('Topic copied'); } catch { toast('Could not copy. Press and hold the topic to copy it.', 'err'); }
-};
-
-document.addEventListener('visibilitychange', () => { if (!document.hidden && me) pullNew().catch(() => {}); });
-
-function listenForNew() {
+// ---------------- live "someone posted" notifications ----------------
+// Free, serverless, fire-and-forget pub/sub via ntfy.sh — no account, no server push infra.
+// Server publishes to this topic on every verified upload (see functions/api/upload/[id]/complete.js).
+function subscribeToUpdates() {
+  if (!('EventSource' in window)) return;
   const topic = document.querySelector('meta[name="ntfy-topic"]')?.content;
-  if (!topic || !('EventSource' in window)) return;
-  new EventSource(`https://ntfy.sh/${topic}/sse`).onmessage = async (e) => {
+  if (!topic) return;
+  const es = new EventSource(`https://ntfy.sh/${topic}/sse`);
+  es.onmessage = (e) => {
     try {
       const msg = JSON.parse(e.data);
-      if (msg.event !== 'message') return;
-      const text = msg.message || '';
-      const cm = text.match(/^(\S+) commented on (\S+)'s post$/);
-      if (cm) { if (cm[2] === me && cm[1] !== me) alertUser(`${cm[1]} commented on your post`, 'comments'); return; }
-      if (text.endsWith('joined the wall')) {
-        if (!text.startsWith(`${me} `)) { alertUser(text, 'joins'); if (tab === 'friends') loadFriends(); }
-        return;
+      if (msg.event === 'message') {
+        status.textContent = msg.message || 'new post';
+        cursor = null;
+        gallery.innerHTML = '';
+        loadMore(true);
       }
-      if (text.startsWith(`${me} `)) return;
-      await pullNew().catch(() => {});
-      alertUser(text || 'New post on the wall', 'posts');
     } catch { /* ignore malformed pings */ }
   };
 }
 
-// ---------- viewer ----------
-const viewer = $('#viewer');
-const stage = $('#stage');
-let current = null;
-let zoom = { by() {} };
-
-function makeZoom(el) {
-  let s = 1, x = 0, y = 0, d0 = 0, s0 = 1;
-  const pts = new Map();
-  const apply = () => { if (s <= 1) { s = 1; x = y = 0; } el.style.transform = `translate(${x}px,${y}px) scale(${s})`; };
-  const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); };
-  const by = (f) => { s = Math.min(6, Math.max(1, s * f)); apply(); };
-  stage.onwheel = (e) => { e.preventDefault(); by(e.deltaY < 0 ? 1.15 : 0.87); };
-  stage.ondblclick = () => { s = s > 1 ? 1 : 2.5; apply(); };
-  stage.onpointerdown = (e) => { pts.set(e.pointerId, e); stage.setPointerCapture(e.pointerId); if (pts.size === 2) { d0 = dist(); s0 = s; } };
-  stage.onpointermove = (e) => {
-    const p = pts.get(e.pointerId);
-    if (!p) return;
-    if (pts.size === 2) { pts.set(e.pointerId, e); s = Math.min(6, Math.max(1, s0 * dist() / d0)); }
-    else if (s > 1) { x += e.clientX - p.clientX; y += e.clientY - p.clientY; }
-    pts.set(e.pointerId, e);
-    apply();
-  };
-  stage.onpointerup = stage.onpointercancel = (e) => pts.delete(e.pointerId);
-  return { by };
+// ---------------- invite a friend ----------------
+// Anyone already on the wall can mint a one-time link for someone specific —
+// see functions/api/invites.js. Single-use and attributed to whoever made it,
+// so the wall grows one friend at a time rather than however a link spreads.
+function inviteLink(code) {
+  return `${location.origin}/?invite=${code}`;
 }
 
-function openViewer(it) {
-  current = it;
-  stage.querySelectorAll('img, video, .shield').forEach((n) => n.remove());
-  const load = $('#stageLoad');
-  load.hidden = false;
-  const src = `/api/media/${it.id}`;
-  if (it.kind === 'video') {
-    const v = h('video', { src, controls: '', autoplay: '', playsinline: '', controlslist: 'nodownload noremoteplayback', disablepictureinpicture: '' });
-    v.onloadeddata = () => { load.hidden = true; };
-    v.onerror = () => { load.replaceChildren('Could not load this video.'); };
-    stage.prepend(v);
-    zoom = { by() {} };
-  } else {
-    const img = h('img', { alt: `Photo by ${it.user}`, draggable: 'false' });
-    img.onload = () => { load.hidden = true; };
-    img.onerror = () => { load.replaceChildren('Could not load this photo.'); };
-    img.src = src;
-    stage.prepend(img, h('div', { class: 'shield' }));
-    zoom = makeZoom(img);
+async function loadInvites() {
+  try {
+    const r = await fetch('/api/invites');
+    if (!r.ok) return;
+    const { items } = await r.json();
+    const list = $('#inviteList');
+    list.innerHTML = '';
+    for (const it of items) list.append(inviteEntry(it));
+  } catch { /* the panel just stays empty until the next successful load */ }
+}
+
+function inviteEntry(it) {
+  const li = document.createElement('li');
+  if (it.usedBy) {
+    const span = document.createElement('span');
+    span.className = 'inviteUsed';
+    span.textContent = `used by ${it.usedBy}`;
+    li.append(span);
+    return li;
   }
-  $('.zoomBtns').hidden = it.kind === 'video';
-  $('#vUser').textContent = it.user;
-  $('#vTime').textContent = ago(it.createdAt);
-  const del = $('#vDelete');
-  del.hidden = it.user !== me;
-  resetDelete();
-  const mineCap = it.user === me;
-  $('#capForm').hidden = !mineCap;
-  $('#capInput').value = it.caption || '';
-  $('#capText').textContent = mineCap ? '' : it.caption || '';
-  paintReacts();
-  loadComments();
-  viewer.showModal();
+  const link = document.createElement('span');
+  link.className = 'inviteLink';
+  link.textContent = inviteLink(it.code);
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.textContent = 'copy';
+  copyBtn.addEventListener('click', () => copyInviteLink(it.code, copyBtn));
+  li.append(link, copyBtn);
+  return li;
 }
 
-function closeViewer() { viewer.close(); stage.querySelectorAll('video').forEach((v) => v.pause()); stage.querySelectorAll('img, video').forEach((n) => n.removeAttribute('src')); }
-$('#vClose').onclick = closeViewer;
-$('#zIn').onclick = () => zoom.by(1.5);
-$('#zOut').onclick = () => zoom.by(1 / 1.5);
-
-let delTimer;
-function resetDelete() { clearTimeout(delTimer); $('#vDelete').querySelector('span').textContent = 'Delete'; $('#vDelete').dataset.armed = ''; }
-$('#vDelete').onclick = (e) => {
-  const b = e.currentTarget;
-  if (!b.dataset.armed) {
-    b.dataset.armed = '1';
-    b.querySelector('span').textContent = 'Tap again to confirm';
-    delTimer = setTimeout(resetDelete, 3500);
+async function copyInviteLink(code, btn) {
+  const link = inviteLink(code);
+  const original = btn.textContent;
+  try {
+    await navigator.clipboard.writeText(link);
+    btn.textContent = 'copied!';
+  } catch {
+    window.prompt('copy this link:', link);
+    btn.textContent = original;
     return;
   }
-  busy(b, async () => {
-    try {
-      await api(`/api/media/${current.id}`, 'DELETE');
-      $(`.tile[data-id="${current.id}"]`)?.remove();
-      seen.delete(current.id);
-      closeViewer();
-      toast('Post deleted');
-      if (!$('#grid').children.length) loadWall(true);
-    } catch (ex) { toast(ex.message, 'err'); resetDelete(); }
-  });
-};
+  setTimeout(() => { btn.textContent = original; }, 1500);
+}
 
-$('#capForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const it = current;
+$('#createInvite').addEventListener('click', async () => {
+  const err = $('#inviteError');
+  err.textContent = '';
   try {
-    await busy(e.submitter, async () => { it.caption = (await api(`/api/media/${it.id}`, 'PATCH', { caption: $('#capInput').value })).caption; });
-    toast(it.caption ? 'Caption saved' : 'Caption removed');
-  } catch (ex) { toast(ex.message, 'err'); }
-});
-
-function paintReacts() {
-  $('#reacts').replaceChildren(...REACTIONS.map((emo) => {
-    const n = current.reactions[emo] || 0;
-    const b = h('button', { type: 'button', class: current.mine === emo ? 'on' : '', 'aria-pressed': String(current.mine === emo), 'aria-label': `React ${emo}` }, emo, n ? h('small', {}, String(n)) : null);
-    b.onclick = () => react(emo);
-    return b;
-  }));
-}
-
-async function react(emo) {
-  const it = current;
-  const before = { mine: it.mine, reactions: { ...it.reactions } };
-  const dec = (e) => { if (e) it.reactions[e] = Math.max(0, (it.reactions[e] || 1) - 1); };
-  const next = it.mine === emo ? null : emo;
-  dec(it.mine);
-  if (next) it.reactions[next] = (it.reactions[next] || 0) + 1;
-  it.mine = next;
-  paintReacts(); refreshTile(it);
-  try { await api(`/api/media/${it.id}/react`, 'POST', { emoji: next }); }
-  catch (ex) { Object.assign(it, before); paintReacts(); refreshTile(it); toast(ex.message, 'err'); }
-}
-
-async function loadComments() {
-  const box = $('#comments');
-  const it = current;
-  box.replaceChildren(spinner('Loading comments…'));
-  try {
-    const { items } = await api(`/api/media/${it.id}/comments`);
-    if (current !== it) return;
-    it.comments = items.length;
-    refreshTile(it);
-    box.replaceChildren(...(items.length ? items.map((c) => commentRow(c)) : [h('p', { class: 'hint' }, 'No comments yet. Say something nice.')]));
-  } catch (ex) { box.replaceChildren(h('p', { class: 'err' }, ex.message)); }
-}
-
-function commentRow(c) {
-  const row = h('div', { class: 'cm' }, h('span', { class: 'avatar' }, c.user[0]),
-    h('div', { class: 'grow' }, h('b', {}, c.user), h('small', {}, ago(c.createdAt)), h('div', {}, c.body)));
-  if (c.user === me || current.user === me) {
-    const x = h('button', { type: 'button', 'aria-label': 'Delete comment' }, icon('trash'));
-    x.onclick = () => busy(x, async () => {
-      try { await api(`/api/media/${current.id}/comments?comment=${c.id}`, 'DELETE'); row.remove(); current.comments = Math.max(0, current.comments - 1); refreshTile(current); }
-      catch (ex) { toast(ex.message, 'err'); }
-    });
-    row.append(x);
+    const r = await fetch('/api/invites', { method: 'POST' });
+    if (!r.ok) throw new Error(await describeError(r, 'could not create invite link.'));
+    const { code } = await r.json();
+    $('#inviteList').prepend(inviteEntry({ code, usedBy: null }));
+  } catch (ex) {
+    err.textContent = ex.message;
   }
-  return row;
-}
-
-$('#commentForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const input = $('#commentInput');
-  const body = input.value.trim();
-  if (!body) return;
-  try {
-    await busy(e.submitter, async () => {
-      const c = await api(`/api/media/${current.id}/comments`, 'POST', { body });
-      const box = $('#comments');
-      if (!box.querySelector('.cm')) box.replaceChildren();
-      box.append(commentRow(c));
-      box.scrollTop = box.scrollHeight;
-      current.comments += 1;
-      refreshTile(current);
-    });
-    input.value = '';
-  } catch (ex) { toast(ex.message, 'err'); }
 });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
 boot();

@@ -15,8 +15,9 @@ export async function onRequestGet({ request, env }) {
     `SELECT
        (SELECT COUNT(*) FROM users) AS users,
        (SELECT COUNT(*) FROM media WHERE status = 'complete') AS media,
-       (SELECT COALESCE(SUM(size), 0) FROM media WHERE status = 'complete') AS bytes`
+       (SELECT COALESCE(SUM(size), 0) FROM media WHERE status = 'complete') AS bytes,
+       (SELECT COUNT(*) FROM guestbook) AS notes`
   ).first();
 
-  return json({ users: row.users, media: row.media, bytes: row.bytes });
+  return json({ users: row.users, media: row.media, bytes: row.bytes, notes: row.notes });
 }

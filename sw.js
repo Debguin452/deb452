@@ -1,5 +1,5 @@
 // deb452 service worker — offline shell + (optional) push notifications.
-const CACHE = 'deb452-shell-v2';
+const CACHE = 'deb452-shell-v1';
 const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/manifest.json'];
 
 self.addEventListener('install', (e) => {
@@ -14,16 +14,12 @@ self.addEventListener('activate', (e) => {
   self.clients.claim();
 });
 
-// Network-first so updates show immediately; cache only as an offline fallback.
+// Network-first for API calls, cache-first for the static shell.
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.pathname.startsWith('/api/')) return; // never cache API responses
   e.respondWith(
-    fetch(e.request).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(e.request, copy));
-      return res;
-    }).catch(() => caches.match(e.request).then((hit) => hit || caches.match('/index.html')))
+    caches.match(e.request).then((hit) => hit || fetch(e.request).catch(() => caches.match('/index.html')))
   );
 });
 
