@@ -12,25 +12,19 @@ function fromHex(hex) {
   return arr;
 }
 
-// Cloudflare Workers caps PBKDF2 at 10,000 iterations (crypto.subtle.deriveBits
-// throws past that on this runtime) — new hashes use this. The count is also
-// stored per-user (see schema.sql's password_iters column) so this number can
-// change again later without breaking verification for existing accounts.
-export const PBKDF2_ITERATIONS = 10_000;
-
-export async function hashPassword(password, saltHex, iterations = PBKDF2_ITERATIONS) {
+export async function hashPassword(password, saltHex) {
   const salt = saltHex ? fromHex(saltHex) : crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt, iterations: 120_000, hash: 'SHA-256' },
     key,
     256
   );
-  return { hash: toHex(bits), salt: toHex(salt), iterations };
+  return { hash: toHex(bits), salt: toHex(salt) };
 }
 
-export async function verifyPassword(password, hashHex, saltHex, iterations = PBKDF2_ITERATIONS) {
-  const { hash } = await hashPassword(password, saltHex, iterations);
+export async function verifyPassword(password, hashHex, saltHex) {
+  const { hash } = await hashPassword(password, saltHex);
   // constant-time-ish compare
   if (hash.length !== hashHex.length) return false;
   let diff = 0;
@@ -80,23 +74,4 @@ export function json(data, init = {}) {
     ...init,
     headers: { 'content-type': 'application/json', ...(init.headers || {}) },
   });
-}
-
-// Checks that the secrets/bindings a handler needs actually exist, and fails
-// with ONE clear, specific message instead of letting a missing SESSION_SECRET
-// or an unbound D1/KV namespace throw deep inside crypto.subtle or env.DB,
-// which Cloudflare turns into an opaque, non-JSON "Internal Server Error"
-// page the client can't even parse into a useful message.
-export function configError(env, { secrets = [], bindings = [] } = {}) {
-  const missing = [...secrets, ...bindings].filter((name) => !env[name]);
-  if (!missing.length) return null;
-  return json({
-    error: `not configured: ${missing.join(', ')} missing for this environment. Secrets `
-      + '(SESSION_SECRET, INVITE_CODE, NTFY_TOPIC) go under Cloudflare Pages → your '
-      + 'project → Settings → Environment variables; bindings (DB, RATE_LIMIT) go under '
-      + 'Settings → Functions → Bindings. Check they\u2019re set for the right environment '
-      + '(Production vs Preview) — and after adding or changing ANY of these you must '
-      + 'trigger a NEW deployment, since an already-live deployment does not pick up the '
-      + 'change on its own.',
-  }, { status: 500 });
 }

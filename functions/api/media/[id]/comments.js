@@ -1,41 +1,44 @@
-import { guard, json } from '../../_lib/guard.js';
+import { enforceRateLimit } from '../../_lib/ratelimit.js';
+import { getUser, json } from '../../_lib/auth.js';
+import { safe } from '../../_lib/safe.js';
 
-export async function onRequestGet(ctx) {
-  const { res } = await guard(ctx, 'comments-read', 120);
-  if (res) return res;
-  const { results } = await ctx.env.DB.prepare(
-    'SELECT id, username, body, created_at FROM comments WHERE media_id = ? ORDER BY id LIMIT 200'
-  ).bind(Number(ctx.params.id)).all();
-  return json({ items: results.map((r) => ({ id: r.id, user: r.username, body: r.body, createdAt: r.created_at })) });
-}
+const MAX_COMMENT = 500;
 
-export async function onRequestPost(ctx) {
-  const { user, res } = await guard(ctx, 'comments-write', 30);
-  if (res) return res;
-  const id = Number(ctx.params.id);
-  const body = ((await ctx.request.json().catch(() => null))?.body || '').trim().slice(0, 500);
-  if (!body) return json({ error: 'Write something first.' }, { status: 400 });
-  const post = await ctx.env.DB.prepare("SELECT username FROM media WHERE id = ? AND status = 'complete'").bind(id).first();
-  if (!post) return json({ error: 'This post no longer exists.' }, { status: 404 });
+export const onRequestGet = safe(async ({ request, env, params }) => {
+  const user = await getUser(request, env);
+  if (!user) return json({ error: 'sign in required' }, { status: 401 });
+
+  const limited = await enforceRateLimit(request, env, { name: 'comments-read', limit: 300, windowSeconds: 60 });
+  if (limited) return limited;
+
+  const id = Number(params.id);
+  const { results } = await env.DB.prepare(
+    'SELECT username, text, created_at FROM comments WHERE media_id = ? ORDER BY id ASC LIMIT 200'
+  ).bind(id).all();
+
+  return json({ comments: results.map((r) => ({ user: r.username, text: r.text, createdAt: r.created_at })) });
+});
+
+export const onRequestPost = safe(async ({ request, env, params }) => {
+  const user = await getUser(request, env);
+  if (!user) return json({ error: 'sign in required' }, { status: 401 });
+
+  const limited = await enforceRateLimit(request, env, { name: 'comments-write', limit: 60, windowSeconds: 3600 });
+  if (limited) return limited;
+
+  const id = Number(params.id);
+  if (!Number.isInteger(id)) return json({ error: 'bad id' }, { status: 400 });
+
+  const body = await request.json().catch(() => null);
+  const text = typeof body?.text === 'string' ? body.text.trim().slice(0, MAX_COMMENT) : '';
+  if (!text) return json({ error: 'empty comment' }, { status: 400 });
+
+  const media = await env.DB.prepare("SELECT 1 FROM media WHERE id = ? AND status = 'ready'").bind(id).first();
+  if (!media) return json({ error: 'post not found' }, { status: 404 });
+
   const createdAt = Date.now();
-  const r = await ctx.env.DB.prepare('INSERT INTO comments (media_id, username, body, created_at) VALUES (?, ?, ?, ?)')
-    .bind(id, user, body, createdAt).run();
-  if (ctx.env.NTFY_TOPIC && post.username !== user) {
-    ctx.waitUntil(fetch(`https://ntfy.sh/${ctx.env.NTFY_TOPIC}`, { method: 'POST', body: `${user} commented on ${post.username}'s post`, headers: { Title: 'deb452', Tags: 'speech_balloon' } }).catch(() => {}));
-  }
-  return json({ id: r.meta.last_row_id, user, body, createdAt });
-}
+  await env.DB.prepare('INSERT INTO comments (media_id, username, text, created_at) VALUES (?, ?, ?, ?)')
+    .bind(id, user, text, createdAt).run();
 
-export async function onRequestDelete(ctx) {
-  const { user, res } = await guard(ctx, 'comments-delete', 60);
-  if (res) return res;
-  const cid = Number(new URL(ctx.request.url).searchParams.get('comment'));
-  const row = await ctx.env.DB.prepare(
-    `SELECT c.username, m.username AS owner FROM comments c JOIN media m ON m.id = c.media_id
-     WHERE c.id = ? AND c.media_id = ?`
-  ).bind(cid, Number(ctx.params.id)).first();
-  if (!row) return json({ ok: true });
-  if (row.username !== user && row.owner !== user) return json({ error: 'You can only delete your own comments.' }, { status: 403 });
-  await ctx.env.DB.prepare('DELETE FROM comments WHERE id = ?').bind(cid).run();
-  return json({ ok: true });
-}
+  return json({ user, text, createdAt });
+});

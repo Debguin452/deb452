@@ -4,10 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>deb452</title>
-<meta name="description" content="The wall of friends — a private photo &amp; video wall just for us.">
+<meta name="description" content="A private photo &amp; video wall for me and my friends.">
 <meta name="theme-color" content="#deb452">
 <meta name="ntfy-topic" content="deb452-friends-a1k9x"> <!-- change this to your own random string -->
-<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%23deb452'/%3E%3C/svg%3E">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%23deb452'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
@@ -16,54 +15,37 @@
 
 <header>
   <h1>deb452</h1>
-  <p class="tagline">the wall of friends</p>
   <output id="status" aria-live="polite"></output>
+  <button id="signInNav" type="button">sign in</button>
   <button id="logoutBtn" type="button" hidden>log out</button>
 </header>
 
-<!-- ===================== PUBLIC LANDING (no login required) ===================== -->
-<main id="landing">
+<div id="toast" role="status" aria-live="polite"></div>
 
-  <section id="pulse" aria-live="polite">
-    <div class="pulseCard"><strong id="pulseUsers">–</strong><span>friends</span></div>
-    <div class="pulseCard"><strong id="pulseMedia">–</strong><span>posts</span></div>
-    <div class="pulseCard"><strong id="pulseNotes">–</strong><span>guestbook notes</span></div>
-  </section>
+<!-- ===================== PUBLIC LANDING (no login needed) ===================== -->
+<section id="landing">
+  <div class="hero">
+    <p class="dot"></p>
+    <h2>a private wall, for us.</h2>
+    <p>Friends sign in to see and add photos &amp; videos. Everyone's welcome to leave a note below.</p>
+    <output id="pulse" aria-live="polite">loading stats…</output>
+  </div>
 
-  <p class="landingBlurb">A private wall, just for friends. Sign the guestbook below, or sign in if a friend invited you.</p>
-
-  <menu class="landingActions">
-    <button id="openLogin" type="button">sign in</button>
-    <button id="openRegister" type="button">i have an invite</button>
-  </menu>
-
-  <section id="guestbook">
-    <h2>guestbook</h2>
+  <search id="guestbookWrap">
+    <h3>guestbook</h3>
     <form id="guestbookForm">
-      <p>
-        <label for="gbName">name</label>
-        <input id="gbName" name="name" maxlength="32" required>
-      </p>
-      <p>
-        <label for="gbMessage">message</label>
-        <textarea id="gbMessage" name="message" maxlength="240" rows="2" required></textarea>
-      </p>
-      <p id="guestbookError" role="alert"></p>
-      <menu>
-        <button type="submit">sign the guestbook</button>
-      </menu>
+      <input name="name" maxlength="32" placeholder="your name" required>
+      <input name="message" maxlength="140" placeholder="say something nice" required>
+      <button type="submit">sign it</button>
     </form>
-    <ol id="guestbookList"></ol>
-    <p id="guestbookMoreWrap">
-      <button id="guestbookMore" type="button" hidden>show more</button>
-    </p>
-  </section>
-
-</main>
+    <p id="guestbookError" role="alert"></p>
+    <ul id="guestbookList" aria-busy="true"></ul>
+  </search>
+</section>
 
 <!-- ===================== LOGIN ===================== -->
 <dialog id="loginDialog">
-  <form id="loginForm">
+  <form id="loginForm" method="dialog">
     <h2>sign in</h2>
     <p>
       <label for="u">username</label>
@@ -82,9 +64,8 @@
 </dialog>
 
 <dialog id="registerDialog">
-  <form id="registerForm">
-    <h2>join as a friend</h2>
-    <p class="dialogHint">ask a friend who's already on the wall for an invite link — it fills the code in for you.</p>
+  <form id="registerForm" method="dialog">
+    <h2>join with invite code</h2>
     <p>
       <label for="ru">username</label>
       <input id="ru" name="username" required minlength="3" maxlength="32" pattern="[a-zA-Z0-9_\-]+">
@@ -108,53 +89,94 @@
 <!-- ===================== MAIN APP (hidden until logged in) ===================== -->
 <main id="app" hidden>
 
-  <search>
-    <form id="uploadForm">
-      <label for="file" id="dropLabel">
-        <span>drop or choose photos / videos</span>
-        <input id="file" type="file" accept="image/*,video/*" multiple capture="environment">
-      </label>
-      <progress id="uploadProgress" max="100" value="0" hidden></progress>
-      <p id="uploadError" role="alert"></p>
-    </form>
+  <section id="memories" hidden aria-label="on this day">
+    <h3>on this day</h3>
+    <div id="memoriesReel"></div>
+  </section>
+
+  <search id="feedToolbar">
+    <p id="filterBreadcrumb" hidden>
+      viewing <data id="filterWho"></data>
+      <button id="clearFilter" type="button">everyone</button>
+    </p>
+    <label id="monthPickerLabel">
+      <span>jump to a month</span>
+      <input id="monthPicker" type="month">
+    </label>
   </search>
 
-  <section id="gallery" aria-busy="true"></section>
+  <section id="feed" aria-busy="true"></section>
 
   <p id="loadMoreWrap" hidden>
     <button id="loadMore" type="button">show more</button>
   </p>
 
-  <section id="invitePanel">
-    <h2>invite a friend</h2>
-    <p class="inviteBlurb">Make a link for one specific friend — it works once, then it's spent.</p>
-    <menu>
-      <button id="createInvite" type="button">create invite link</button>
-    </menu>
-    <p id="inviteError" role="alert"></p>
-    <ol id="inviteList"></ol>
-  </section>
+  <button id="fab" type="button" aria-label="add a photo or video">+</button>
 
 </main>
 
-<!-- card template, cloned per item -->
-<template id="cardTemplate">
-  <figure class="card">
-    <button class="cardOpen" type="button">
+<dialog id="composeDialog">
+  <form id="uploadForm">
+    <h2>new post</h2>
+    <label for="file" id="dropLabel">
+      <span>drop or choose photos / videos <small>(up to 300MB, nothing re-encoded)</small></span>
+      <input id="file" type="file" accept="image/*,video/*" multiple capture="environment">
+    </label>
+    <p>
+      <label for="caption">caption</label>
+      <input id="caption" maxlength="280" placeholder="say something about it (optional)">
+    </p>
+    <progress id="uploadProgress" max="100" value="0" hidden></progress>
+    <output id="uploadStage" hidden></output>
+    <p id="uploadError" role="alert"></p>
+    <menu>
+      <button id="composeClose" type="button">close</button>
+    </menu>
+  </form>
+</dialog>
+
+<!-- post card template, cloned per item (Instagram-style single column) -->
+<template id="postTemplate">
+  <article class="post">
+    <header class="postHead">
+      <data class="who"></data>
+      <time class="when"></time>
+    </header>
+    <button class="postMedia" type="button">
       <img loading="lazy" decoding="async" alt="">
       <video muted loop playsinline preload="metadata" hidden></video>
     </button>
-    <figcaption>
-      <data class="who"></data>
-      <time class="when"></time>
-    </figcaption>
-  </figure>
+    <div class="postActions">
+      <button class="loveBtn" type="button" aria-pressed="false">
+        <span class="heart" aria-hidden="true"></span>
+        <output class="loveCount">0</output>
+      </button>
+      <button class="commentToggle" type="button">
+        <span aria-hidden="true">&#9998;</span>
+        <output class="commentCount">0</output>
+      </button>
+    </div>
+    <p class="caption"></p>
+    <section class="commentSection" hidden>
+      <ul class="commentList"></ul>
+      <form class="commentForm">
+        <input type="text" maxlength="500" placeholder="add a comment…" required>
+        <button type="submit">post</button>
+      </form>
+    </section>
+  </article>
 </template>
 
 <dialog id="viewer">
-  <button id="viewerClose" type="button" autofocus>close</button>
+  <button id="viewerClose" type="button" autofocus>&times;</button>
   <div id="viewerBody"></div>
 </dialog>
+
+<nav id="mobileBar" hidden>
+  <button id="mobileHome" type="button" aria-current="page">feed</button>
+  <button id="mobileUpload" type="button">+</button>
+  <button id="mobileLogout" type="button">log out</button>
+</nav>
 
 <script src="/app.js" type="module"></script>
 </body>

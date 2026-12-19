@@ -1,36 +1,41 @@
 import { enforceRateLimit } from '../_lib/ratelimit.js';
-import { getUser, configError, json } from '../_lib/auth.js';
+import { getUser, json } from '../_lib/auth.js';
+import { safe } from '../_lib/safe.js';
 
-export async function onRequestPost({ request, env }) {
-  const cfgErr = configError(env, { secrets: ['SESSION_SECRET'], bindings: ['DB', 'RATE_LIMIT'] });
-  if (cfgErr) return cfgErr;
+// 1.5MB keeps each chunk safely under D1's 2,000,000-byte row cap with room
+// to spare, while keeping the chunk count (and therefore batch-query count
+// on download) reasonable even for a 300MB file (~200 chunks).
+const CHUNK_SIZE = 1_500_000;
+const MAX_ORIGINAL_BYTES = 320 * 1024 * 1024; // 300MB target + headroom
+const MAX_CAPTION = 280;
 
+export const onRequestPost = safe(async ({ request, env }) => {
   const user = await getUser(request, env);
   if (!user) return json({ error: 'sign in required' }, { status: 401 });
 
-  const limited = await enforceRateLimit(request, env, { name: 'upload-init', limit: 30, windowSeconds: 3600 });
+  const limited = await enforceRateLimit(request, env, { name: 'upload-init', limit: 40, windowSeconds: 3600 });
   if (limited) return limited;
 
   const body = await request.json().catch(() => null);
   const kind = body?.kind === 'video' ? 'video' : body?.kind === 'image' ? 'image' : null;
-  const mime = typeof body?.mime === 'string' && body.mime ? body.mime.slice(0, 100) : null;
-  if (!kind || !mime) return json({ error: 'missing kind or mime' }, { status: 400 });
+  const mime = typeof body?.mime === 'string' ? body.mime.slice(0, 100) : '';
+  const originalSize = Number(body?.originalSize);
+  const caption = typeof body?.caption === 'string' ? body.caption.slice(0, MAX_CAPTION) : '';
 
-  // Sweep this user's own stale pending uploads (a closed tab mid-upload, a
-  // failed verification that somehow didn't clean up) before starting a new
-  // one, so half-finished rows don't quietly pile up against the quota.
-  const staleCutoff = Date.now() - 3600_000;
-  const stale = await env.DB.prepare(
-    "SELECT id FROM media WHERE username = ? AND status = 'pending' AND created_at < ?"
-  ).bind(user, staleCutoff).all();
-  for (const row of stale.results) {
-    await env.DB.prepare('DELETE FROM media_chunks WHERE media_id = ?').bind(row.id).run();
-    await env.DB.prepare('DELETE FROM media WHERE id = ?').bind(row.id).run();
-  }
+  if (!kind || !mime) return json({ error: 'missing kind/mime' }, { status: 400 });
+  if (!Number.isFinite(originalSize) || originalSize <= 0) return json({ error: 'missing originalSize' }, { status: 400 });
+  if (originalSize > MAX_ORIGINAL_BYTES) return json({ error: 'file too large — 300MB max' }, { status: 413 });
 
+  const chunkCount = Math.max(1, Math.ceil(originalSize / CHUNK_SIZE));
+  // Safety valve: keep this well under D1's 50-subrequest-per-invocation
+  // ceiling on the Free plan, even when batching reads on download.
+  if (chunkCount > 2000) return json({ error: 'file too fragmented, try a smaller file' }, { status: 413 });
+
+  const createdAt = Date.now();
   const result = await env.DB.prepare(
-    "INSERT INTO media (username, kind, mime, status, created_at) VALUES (?, ?, ?, 'pending', ?)"
-  ).bind(user, kind, mime, Date.now()).run();
+    `INSERT INTO media (username, kind, mime, caption, original_size, chunk_size, chunk_count, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+  ).bind(user, kind, mime, caption, originalSize, CHUNK_SIZE, chunkCount, createdAt).run();
 
-  return json({ mediaId: result.meta.last_row_id });
-}
+  return json({ mediaId: result.meta.last_row_id, chunkSize: CHUNK_SIZE, chunkCount });
+});

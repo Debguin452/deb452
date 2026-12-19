@@ -1,65 +1,69 @@
 import { enforceRateLimit } from '../_lib/ratelimit.js';
-import { getUser, configError, json } from '../_lib/auth.js';
-import { DOWNLOAD_BATCH } from '../_lib/storage.js';
+import { getUser, json } from '../_lib/auth.js';
+import { safe } from '../_lib/safe.js';
 
-export async function onRequestGet({ request, env, params }) {
-  const cfgErr = configError(env, { secrets: ['SESSION_SECRET'], bindings: ['DB', 'RATE_LIMIT'] });
-  if (cfgErr) return cfgErr;
+// Read back in batches sized to stay well under D1's 50MB-per-query result
+// cap and the Free plan's 50-subrequests-per-invocation ceiling — never one
+// query per chunk, and never one query for everything.
+const MAX_BATCH_BYTES = 40 * 1024 * 1024;
 
+export const onRequestGet = safe(async ({ request, env, params }) => {
   const user = await getUser(request, env);
   if (!user) return json({ error: 'sign in required' }, { status: 401 });
 
-  // skipGlobal: the browser fires one of these per rendered thumbnail/video,
-  // so a single gallery page view can mean dozens of calls — halving the KV
-  // writes here matters a lot more than it does on endpoints a person
-  // explicitly triggers once at a time.
-  const limited = await enforceRateLimit(request, env, { name: 'media', limit: 300, windowSeconds: 60, skipGlobal: true });
+  const limited = await enforceRateLimit(request, env, { name: 'media', limit: 600, windowSeconds: 60 });
   if (limited) return limited;
 
   const id = Number(params.id);
+  if (!Number.isInteger(id)) return new Response('not found', { status: 404 });
+
   const media = await env.DB.prepare(
-    "SELECT mime, chunk_count FROM media WHERE id = ? AND status = 'complete'"
+    "SELECT mime, original_size, chunk_size, chunk_count FROM media WHERE id = ? AND status = 'ready'"
   ).bind(id).first();
   if (!media) return new Response('not found', { status: 404 });
 
-  const total = media.chunk_count;
-  const { readable, writable } = new TransformStream();
-  const out = writable.getWriter();
+  const batchRows = Math.max(1, Math.floor(MAX_BATCH_BYTES / media.chunk_size));
 
-  // Read chunks back in batches (DOWNLOAD_BATCH at a time, oldest-safe for
-  // D1's 50MB/query cap and the 50-subrequest/invocation cap) and pipe them
-  // through one continuous DecompressionStream, so the response streams out
-  // instead of ever buffering the whole file in the Worker's memory.
-  (async () => {
-    const ds = new DecompressionStream('gzip');
-    const dsWriter = ds.writable.getWriter();
-    const pump = (async () => {
-      const reader = ds.readable.getReader();
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        await out.write(value);
-      }
-    })();
+  const ds = new DecompressionStream('gzip');
+  const writer = ds.writable.getWriter();
+  const reader = ds.readable.getReader();
 
-    for (let start = 0; start < total; start += DOWNLOAD_BATCH) {
-      const end = Math.min(start + DOWNLOAD_BATCH, total);
-      const { results } = await env.DB.prepare(
-        'SELECT bytes FROM media_chunks WHERE media_id = ? AND idx >= ? AND idx < ? ORDER BY idx'
-      ).bind(id, start, end).all();
-      for (const row of results) {
-        await dsWriter.write(new Uint8Array(row.bytes));
+  // Pump compressed batches into the decompressor in the background; the
+  // response stream below just relays whatever comes out the other side.
+  const pump = (async () => {
+    try {
+      for (let start = 0; start < media.chunk_count; start += batchRows) {
+        const end = Math.min(start + batchRows, media.chunk_count);
+        const { results } = await env.DB.prepare(
+          'SELECT idx, bytes FROM media_chunks WHERE media_id = ? AND idx >= ? AND idx < ? ORDER BY idx'
+        ).bind(id, start, end).all();
+        for (const row of results) {
+          await writer.write(new Uint8Array(row.bytes));
+        }
       }
+    } catch (err) {
+      console.error('deb452 media pump error:', err);
+    } finally {
+      await writer.close().catch(() => {});
     }
-    await dsWriter.close();
-    await pump;
-    await out.close();
-  })().catch((err) => out.abort(err));
+  })();
 
-  return new Response(readable, {
+  const body = new ReadableStream({
+    async pull(controller) {
+      const { value, done } = await reader.read();
+      if (done) { controller.close(); return; }
+      controller.enqueue(value);
+    },
+    async cancel() {
+      await pump; // let the background pump settle, avoid orphaned writes
+    },
+  });
+
+  return new Response(body, {
     headers: {
       'content-type': media.mime,
+      'content-length': String(media.original_size),
       'cache-control': 'private, max-age=31536000, immutable',
     },
   });
-}
+});
