@@ -12,11 +12,12 @@ function fromHex(hex) {
   return arr;
 }
 
+// NOTE: Cloudflare Workers WebCrypto rejects PBKDF2 iteration counts above 100,000.
 export async function hashPassword(password, saltHex) {
   const salt = saltHex ? fromHex(saltHex) : crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt, iterations: 120_000, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt, iterations: 100_000, hash: 'SHA-256' },
     key,
     256
   );

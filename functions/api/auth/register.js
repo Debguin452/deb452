@@ -1,7 +1,7 @@
 import { enforceRateLimit } from '../_lib/ratelimit.js';
 import { hashPassword, createSessionCookie, configError, json } from '../_lib/auth.js';
 
-export async function onRequestPost({ request, env }) {
+async function handle({ request, env }) {
   const cfgErr = configError(env, { secrets: ['SESSION_SECRET'], bindings: ['DB', 'RATE_LIMIT'] });
   if (cfgErr) return cfgErr;
 
@@ -51,4 +51,13 @@ export async function onRequestPost({ request, env }) {
 
   const cookie = await createSessionCookie(env, username);
   return json({ user: username }, { headers: { 'set-cookie': cookie } });
+}
+
+export async function onRequestPost(ctx) {
+  try {
+    return await handle(ctx);
+  } catch (e) {
+    console.error('register failed:', e);
+    return json({ error: `register failed: ${e?.message || e}` }, { status: 500 });
+  }
 }
