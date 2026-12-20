@@ -33,7 +33,7 @@ export const onRequestPost = safe(async ({ request, env, params }) => {
   const text = typeof body?.text === 'string' ? body.text.trim().slice(0, MAX_COMMENT) : '';
   if (!text) return json({ error: 'empty comment' }, { status: 400 });
 
-  const media = await env.DB.prepare("SELECT 1 FROM media WHERE id = ? AND status = 'ready'").bind(id).first();
+  const media = await env.DB.prepare("SELECT 1 FROM media WHERE id = ? AND status = 'complete'").bind(id).first();
   if (!media) return json({ error: 'post not found' }, { status: 404 });
 
   const createdAt = Date.now();

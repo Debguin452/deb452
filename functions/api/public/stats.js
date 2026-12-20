@@ -9,9 +9,9 @@ export const onRequestGet = safe(async ({ request, env }) => {
   if (limited) return limited;
 
   const [{ memories }, { friends }, latest] = await Promise.all([
-    env.DB.prepare("SELECT COUNT(*) AS memories FROM media WHERE status = 'ready'").first(),
+    env.DB.prepare("SELECT COUNT(*) AS memories FROM media WHERE status = 'complete'").first(),
     env.DB.prepare('SELECT COUNT(*) AS friends FROM users').first(),
-    env.DB.prepare("SELECT created_at FROM media WHERE status = 'ready' ORDER BY id DESC LIMIT 1").first(),
+    env.DB.prepare("SELECT created_at FROM media WHERE status = 'complete' ORDER BY id DESC LIMIT 1").first(),
   ]);
 
   return json({ memories, friends, latestAt: latest?.created_at || null });

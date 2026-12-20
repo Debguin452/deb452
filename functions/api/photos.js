@@ -16,7 +16,7 @@ export const onRequestGet = safe(async ({ request, env }) => {
   const filterUser = url.searchParams.get('user');
   const filterMonth = url.searchParams.get('month'); // "YYYY-MM"
 
-  const clauses = ["status = 'ready'"];
+  const clauses = ["status = 'complete'"];
   const args = [];
   if (filterUser) { clauses.push('username = ?'); args.push(filterUser); }
   if (filterMonth && /^\d{4}-\d{2}$/.test(filterMonth)) {

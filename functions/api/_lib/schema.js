@@ -16,7 +16,7 @@ const CREATE = [
     chunk_size INTEGER NOT NULL,
     chunk_count INTEGER NOT NULL,
     manifest_sha256 TEXT,
-    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'ready', 'failed')),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'complete', 'failed')),
     created_at INTEGER NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS media_chunks (
@@ -59,7 +59,7 @@ const MEDIA_COLUMNS = {
   chunk_size: 'INTEGER NOT NULL DEFAULT 1500000',
   chunk_count: 'INTEGER NOT NULL DEFAULT 1',
   manifest_sha256: 'TEXT',
-  status: "TEXT NOT NULL DEFAULT 'ready'",
+  status: "TEXT NOT NULL DEFAULT 'complete'",
   created_at: 'INTEGER NOT NULL DEFAULT 0',
 };
 
@@ -114,7 +114,7 @@ async function heal(db) {
     await step('backfill created_at', () => db.prepare('UPDATE media SET created_at = CAST(strftime(\'%s\', \'now\') AS INTEGER) * 1000 WHERE created_at = 0').run());
   }
 
-  await step('normalise status', () => db.prepare("UPDATE media SET status = 'ready' WHERE status IN ('complete', 'completed', 'done', 'uploaded')").run());
+  await step('normalise status', () => db.prepare("UPDATE media SET status = 'complete' WHERE status IN ('ready', 'completed', 'done', 'uploaded')").run());
 }
 
 export function ensureSchema(db) {

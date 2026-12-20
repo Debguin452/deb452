@@ -23,7 +23,7 @@ export const onRequestPost = safe(async ({ request, env, ctx }) => {
     .bind(mediaId).first();
   if (!media) return json({ error: 'unknown upload' }, { status: 404 });
   if (media.username !== user) return json({ error: 'not your upload' }, { status: 403 });
-  if (media.status === 'ready') return json({ ok: true, id: mediaId }); // idempotent
+  if (media.status === 'complete') return json({ ok: true, id: mediaId }); // idempotent
 
   // One query, hashes only (tiny) — fine within D1's 50MB-per-query cap even
   // for the max chunk count we allow.
@@ -42,7 +42,7 @@ export const onRequestPost = safe(async ({ request, env, ctx }) => {
     return json({ error: 'manifest mismatch — upload is corrupted, please retry' }, { status: 409 });
   }
 
-  await env.DB.prepare("UPDATE media SET status = 'ready', manifest_sha256 = ? WHERE id = ?")
+  await env.DB.prepare("UPDATE media SET status = 'complete', manifest_sha256 = ? WHERE id = ?")
     .bind(serverManifest, mediaId).run();
 
   if (env.NTFY_TOPIC) {

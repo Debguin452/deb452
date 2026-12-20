@@ -13,7 +13,7 @@ export const onRequestGet = safe(async ({ request, env }) => {
 
   const { results } = await env.DB.prepare(
     `SELECT id, username, kind, caption, created_at FROM media
-     WHERE status = 'ready'
+     WHERE status = 'complete'
        AND strftime('%m-%d', created_at / 1000, 'unixepoch') = strftime('%m-%d', 'now')
        AND strftime('%Y', created_at / 1000, 'unixepoch') != strftime('%Y', 'now')
      ORDER BY created_at DESC LIMIT 24`

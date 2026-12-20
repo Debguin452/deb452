@@ -10,7 +10,7 @@ export const onRequestGet = safe(async ({ request, env }) => {
     env.DB.prepare('PRAGMA table_info(media)').all(),
     env.DB.prepare('SELECT status, COUNT(*) AS n FROM media GROUP BY status').all(),
     env.DB.prepare(
-      "SELECT m.id, m.chunk_count, (SELECT COUNT(*) FROM media_chunks c WHERE c.media_id = m.id) AS have FROM media m WHERE m.status = 'ready' AND have != m.chunk_count LIMIT 20"
+      "SELECT m.id, m.chunk_count, (SELECT COUNT(*) FROM media_chunks c WHERE c.media_id = m.id) AS have FROM media m WHERE m.status = 'complete' AND have != m.chunk_count LIMIT 20"
     ).all(),
     env.DB.prepare('SELECT COUNT(*) AS n FROM media_chunks').first(),
   ]);

@@ -15,7 +15,7 @@ export const onRequestGet = safe(async ({ request, env, params }) => {
   if (!Number.isInteger(id)) return new Response('not found', { status: 404 });
 
   const media = await env.DB.prepare(
-    "SELECT mime, chunk_count FROM media WHERE id = ? AND status = 'ready'"
+    "SELECT mime, chunk_count FROM media WHERE id = ? AND status = 'complete'"
   ).bind(id).first();
   if (!media) return new Response('not found', { status: 404 });
 
