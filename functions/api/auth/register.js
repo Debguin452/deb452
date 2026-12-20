@@ -18,9 +18,9 @@ export const onRequestPost = safe(async ({ request, env }) => {
   const existing = await env.DB.prepare('SELECT 1 FROM users WHERE username = ?').bind(username).first();
   if (existing) return json({ error: 'username taken' }, { status: 409 });
 
-  const { hash, salt } = await hashPassword(body.password);
-  await env.DB.prepare('INSERT INTO users (username, password_hash, password_salt, created_at) VALUES (?, ?, ?, ?)')
-    .bind(username, hash, salt, Date.now())
+  const { hash, salt, iterations } = await hashPassword(body.password);
+  await env.DB.prepare('INSERT INTO users (username, password_hash, password_salt, password_iters, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(username, hash, salt, iterations, Date.now())
     .run();
 
   const cookie = await createSessionCookie(env, username);

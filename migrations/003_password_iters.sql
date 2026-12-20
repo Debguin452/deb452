@@ -1,0 +1,15 @@
+-- Run once on an existing database (fresh installs from the current
+-- schema.sql already have this column):
+--   npx wrangler d1 execute deb452 --remote --file=./migrations/003_password_iters.sql
+--
+-- Needed because PBKDF2 iterations just dropped from 120000 to 10000 (the
+-- Cloudflare Workers cap — see functions/api/_lib/auth.js). Storing the count
+-- per-user means this can change again later without breaking verification
+-- for whatever's already in the users table.
+--
+-- If registration/login have been failing outright ("could not create
+-- account" / "invalid credentials" on every attempt), it's very likely no
+-- account ever hashed successfully in the first place — 120000 iterations
+-- was already over the 10000 cap. In that case this is a formality; either
+-- value works since there are no real rows to match against.
+ALTER TABLE users ADD COLUMN password_iters INTEGER NOT NULL DEFAULT 120000;

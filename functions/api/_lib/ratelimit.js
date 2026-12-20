@@ -10,10 +10,17 @@ function clientKey(request) {
 async function hit(env, key, limit, windowSeconds) {
   const bucket = Math.floor(Date.now() / 1000 / windowSeconds);
   const kvKey = `${key}:${bucket}`;
-  const current = parseInt((await env.RATE_LIMIT.get(kvKey)) || '0', 10);
-  if (current >= limit) return { allowed: false };
-  await env.RATE_LIMIT.put(kvKey, String(current + 1), { expirationTtl: windowSeconds + 5 });
-  return { allowed: true };
+  try {
+    const current = parseInt((await env.RATE_LIMIT.get(kvKey)) || '0', 10);
+    if (current >= limit) return { allowed: false };
+    await env.RATE_LIMIT.put(kvKey, String(current + 1), { expirationTtl: windowSeconds + 5 });
+    return { allowed: true };
+  } catch {
+    // KV read/write failing — most likely the free tier's daily write quota
+    // (1,000/day) got used up. Fail OPEN: skip this one rate-limit check
+    // rather than 500ing the request until the quota resets.
+    return { allowed: true };
+  }
 }
 
 /**

@@ -6,11 +6,23 @@
 -- reassembled in batches at read time — see functions/api/media/[id].js.
 
 CREATE TABLE IF NOT EXISTS users (
-  username      TEXT PRIMARY KEY,
-  password_hash TEXT NOT NULL,
-  password_salt TEXT NOT NULL,
-  created_at    INTEGER NOT NULL
+  username        TEXT PRIMARY KEY,
+  password_hash   TEXT NOT NULL,
+  password_salt   TEXT NOT NULL,
+  -- PBKDF2 iteration count this user's hash was made with, stored per-row so
+  -- the constant in auth.js can change later without breaking verification
+  -- for accounts hashed under a different count.
+  password_iters  INTEGER NOT NULL DEFAULT 10000,
+  created_at      INTEGER NOT NULL
 );
+-- Already have a users table live without this column? Run this once first:
+--   ALTER TABLE users ADD COLUMN password_iters INTEGER NOT NULL DEFAULT 120000;
+-- (120000 matches what any already-registered account was actually hashed
+-- with on this build — though if registration/login have been failing with
+-- "could not create account" or "invalid credentials", that's very likely
+-- because 120000 iterations exceeds Cloudflare's 10000-iteration PBKDF2 cap,
+-- meaning no account ever hashed successfully — in which case it's safe to
+-- just re-run this whole file fresh instead.)
 
 -- One row per uploaded photo/video. The actual bytes live in media_chunks.
 CREATE TABLE IF NOT EXISTS media (
