@@ -1,5 +1,16 @@
 // deb452 service worker — offline shell + (optional) push notifications.
-const CACHE = 'deb452-shell-v1';
+//
+// Caching contract: this cache-first-serves the shell files below, which is
+// what keeps repeat visits from re-downloading app.js/style.css on every
+// load. The tradeoff is that the browser will keep serving whatever's in
+// CACHE forever — it has no reason to check for anything newer — UNLESS this
+// file's own bytes change, which is what makes the browser notice a new
+// service worker is available and run install() again. So: bump the version
+// number below (v2 -> v3 -> ...) every time you change index.html, app.js,
+// style.css, or manifest.json. If you forget, friends just keep seeing the
+// old version until they clear site data — nothing breaks, it just won't
+// update.
+const CACHE = 'deb452-shell-v2';
 const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/manifest.json'];
 
 self.addEventListener('install', (e) => {

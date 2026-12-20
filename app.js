@@ -10,6 +10,8 @@ const registerDialog = $('#registerDialog');
 const app = $('#app');
 const logoutBtn = $('#logoutBtn');
 const signInNav = $('#signInNav');
+const inviteBtn = $('#inviteBtn');
+const mobileInvite = $('#mobileInvite');
 const feed = $('#feed');
 const viewer = $('#viewer');
 const viewerBody = $('#viewerBody');
@@ -45,6 +47,16 @@ async function boot() {
   loadGuestbook();
   mobileBar.hidden = false;
 
+  // A friend-shared invite link looks like /?invite=CODE — prefill it into
+  // the register form so whoever opens it doesn't have to be told the code
+  // separately, then tidy the URL so it doesn't linger in history/shares.
+  const params = new URLSearchParams(location.search);
+  const invite = params.get('invite');
+  if (invite) {
+    $('#ri').value = invite;
+    history.replaceState(null, '', location.pathname);
+  }
+
   try {
     const r = await fetch('/api/auth/me');
     if (r.ok) {
@@ -54,12 +66,15 @@ async function boot() {
     }
   } catch { /* offline/unconfigured — stay on the public landing */ }
   showSignedOut();
+  if (invite) registerDialog.showModal();
 }
 
 function showSignedOut() {
   landing.hidden = false;
   app.hidden = true;
   logoutBtn.hidden = true;
+  inviteBtn.hidden = true;
+  mobileInvite.hidden = true;
   signInNav.hidden = false;
   mobileLogout.textContent = 'sign in';
   mobileHome.textContent = 'home';
@@ -72,6 +87,8 @@ function enterApp() {
   app.hidden = false;
   signInNav.hidden = true;
   logoutBtn.hidden = false;
+  inviteBtn.hidden = false;
+  mobileInvite.hidden = false;
   mobileLogout.textContent = 'log out';
   mobileHome.textContent = 'feed';
   toast(`signed in as ${me}`);
@@ -138,6 +155,30 @@ async function doLogout() {
   await fetch('/api/auth/logout', { method: 'POST' });
   location.reload();
 }
+
+// ---------------- invite link: one shared link, not per-friend ----------------
+async function shareInviteLink() {
+  try {
+    const r = await fetch('/api/invite-link');
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { toast(d.error || 'could not get invite link'); return; }
+    if (navigator.share) {
+      await navigator.share({ title: 'join deb452', url: d.link }).catch(() => {});
+      return;
+    }
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(d.link);
+      toast('invite link copied — send it to a friend');
+    } else {
+      window.prompt('copy this invite link:', d.link);
+    }
+  } catch {
+    toast('network error — try again');
+  }
+}
+
+$('#inviteBtn').addEventListener('click', shareInviteLink);
+$('#mobileInvite').addEventListener('click', shareInviteLink);
 
 // ---------------- public landing: pulse + guestbook ----------------
 async function loadPulse() {

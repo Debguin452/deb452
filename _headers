@@ -1,0 +1,29 @@
+# Cloudflare Pages reads this file automatically to set response headers.
+#
+# The service worker (sw.js) is what actually keeps repeat visits from
+# re-downloading the app shell (index.html/app.js/style.css/manifest.json) —
+# see its CACHE version comment for how that gets invalidated on a real
+# change. These headers exist purely to pair with it correctly: the shell
+# files must always revalidate at the HTTP layer so the service worker's own
+# "fetch the latest version" step can never be served a stale copy out of an
+# intermediate cache. Without this, you could ship a fix, bump the SW cache
+# version, and still have some visitors stuck on the old files because the
+# HTTP cache in between served the install step a cached-but-stale response.
+
+/
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache
+
+/app.js
+  Cache-Control: no-cache
+
+/style.css
+  Cache-Control: no-cache
+
+/manifest.json
+  Cache-Control: no-cache
+
+/sw.js
+  Cache-Control: no-cache
