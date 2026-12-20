@@ -6,30 +6,59 @@
 <title>deb452</title>
 <meta name="description" content="A private photo &amp; video wall for me and my friends.">
 <meta name="theme-color" content="#deb452">
-<meta name="ntfy-topic" content="deb452-friends-a1k9x"> <!-- change this to your own random string -->
+<meta name="ntfy-topic" content="deb452-friends-a1k9x">
 <link rel="manifest" href="/manifest.json">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%23deb452'/%3E%3C/svg%3E">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-logo" viewBox="0 0 24 24">
+      <rect width="24" height="24" rx="7" style="fill:var(--accent)"/>
+      <ellipse cx="12" cy="13" rx="5.6" ry="7" fill="#1a1200"/>
+      <ellipse cx="12" cy="14.6" rx="3.3" ry="4.6" fill="#f3e2b3"/>
+      <circle cx="10.2" cy="9.8" r="1" fill="#fff"/>
+      <circle cx="13.8" cy="9.8" r="1" fill="#fff"/>
+      <path d="M10.8 11.5h2.4L12 13z" style="fill:var(--accent)"/>
+    </symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.4s-7.6-4.6-9.4-9.3C1.5 7.9 3.5 5 6.7 5c2 0 3.5 1.1 5.3 3.1C13.8 6.1 15.3 5 17.3 5c3.2 0 5.2 2.9 4.1 6.1-1.8 4.7-9.4 9.3-9.4 9.3z"/></symbol>
+    <symbol id="i-comment" viewBox="0 0 24 24"><path d="M21 11.8a8.2 8.2 0 0 1-11.7 7.4L4 20.6l1.4-4.8A8.2 8.2 0 1 1 21 11.8z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8.2a.8.8 0 0 1-.8.8H15v-6H9v6H4.8a.8.8 0 0 1-.8-.8z"/></symbol>
+    <symbol id="i-user-plus" viewBox="0 0 24 24"><path d="M15 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19 8v6M16 11h6"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/></symbol>
+    <symbol id="i-login" viewBox="0 0 24 24"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 8l4 4-4 4M14 12H4"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM9 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM20 16l-5-5-9 9"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15.5-6.3L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.5 6.3L3 16M3 21v-5h5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3L10 14M21 3l-6.5 18-3.5-7.5L3.5 10z"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><path d="M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4 10h16M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7z"/></symbol>
+  </defs>
+</svg>
+
 <header>
-  <h1>deb452</h1>
+  <h1><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg><span>deb452</span></h1>
   <output id="status" aria-live="polite"></output>
-  <button id="signInNav" type="button">sign in</button>
-  <button id="inviteBtn" type="button" hidden>invite a friend</button>
-  <button id="logoutBtn" type="button" hidden>log out</button>
+  <button id="signInNav" type="button" class="ghost"><svg class="ico"><use href="#i-login"/></svg><span>sign in</span></button>
+  <button id="inviteBtn" type="button" class="ghost" hidden><svg class="ico"><use href="#i-user-plus"/></svg><span>invite a friend</span></button>
+  <button id="logoutBtn" type="button" class="ghost" hidden><svg class="ico"><use href="#i-logout"/></svg><span>log out</span></button>
 </header>
 
 <div id="toast" role="status" aria-live="polite"></div>
 
-<!-- ===================== PUBLIC LANDING (no login needed) ===================== -->
 <section id="landing">
   <div class="hero">
-    <p class="dot"></p>
+    <div class="mascot" data-penguin></div>
     <h2>a private wall, for us.</h2>
     <p>Friends sign in to see and add photos &amp; videos. Everyone's welcome to leave a note below.</p>
     <output id="pulse" aria-live="polite">loading stats…</output>
+    <button id="heroSignIn" type="button" class="primary"><svg class="ico"><use href="#i-login"/></svg><span>sign in</span></button>
   </div>
 
   <search id="guestbookWrap">
@@ -37,14 +66,13 @@
     <form id="guestbookForm">
       <input name="name" maxlength="32" placeholder="your name" required>
       <input name="message" maxlength="140" placeholder="say something nice" required>
-      <button type="submit">sign it</button>
+      <button type="submit" class="primary"><svg class="ico"><use href="#i-send"/></svg><span>sign it</span></button>
     </form>
     <p id="guestbookError" role="alert"></p>
     <ul id="guestbookList" aria-busy="true"></ul>
   </search>
 </section>
 
-<!-- ===================== LOGIN ===================== -->
 <dialog id="loginDialog">
   <form id="loginForm" method="dialog">
     <h2>sign in</h2>
@@ -59,7 +87,7 @@
     <p id="loginError" role="alert"></p>
     <menu>
       <button id="loginSubmit" type="submit" value="login">enter</button>
-      <button id="showRegister" type="button" value="register">need an invite account?</button>
+      <button id="showRegister" type="button" value="register" class="ghost">need an invite account?</button>
     </menu>
   </form>
 </dialog>
@@ -82,37 +110,36 @@
     <p id="registerError" role="alert"></p>
     <menu>
       <button type="submit" value="register">create account</button>
-      <button id="backToLogin" type="button">back</button>
+      <button id="backToLogin" type="button" class="ghost">back</button>
     </menu>
   </form>
 </dialog>
 
-<!-- ===================== MAIN APP (hidden until logged in) ===================== -->
 <main id="app" hidden>
 
   <section id="memories" hidden aria-label="on this day">
-    <h3>on this day</h3>
+    <h3><svg class="ico"><use href="#i-sparkle"/></svg>on this day</h3>
     <div id="memoriesReel"></div>
   </section>
 
   <search id="feedToolbar">
     <p id="filterBreadcrumb" hidden>
       viewing <data id="filterWho"></data>
-      <button id="clearFilter" type="button">everyone</button>
+      <button id="clearFilter" type="button" class="ghost">everyone</button>
     </p>
     <label id="monthPickerLabel">
-      <span>jump to a month</span>
-      <input id="monthPicker" type="month">
+      <svg class="ico"><use href="#i-calendar"/></svg>
+      <input id="monthPicker" type="month" aria-label="jump to a month">
     </label>
   </search>
 
   <section id="feed" aria-busy="true"></section>
 
   <p id="loadMoreWrap" hidden>
-    <button id="loadMore" type="button">show more</button>
+    <button id="loadMore" type="button" class="primary">show more</button>
   </p>
 
-  <button id="fab" type="button" aria-label="add a photo or video">+</button>
+  <button id="fab" type="button" aria-label="add a photo or video"><svg class="ico"><use href="#i-plus"/></svg></button>
 
 </main>
 
@@ -120,8 +147,10 @@
   <form id="uploadForm">
     <h2>new post</h2>
     <label for="file" id="dropLabel">
-      <span>drop or choose photos / videos <small>(up to 300MB, nothing re-encoded)</small></span>
-      <input id="file" type="file" accept="image/*,video/*" multiple capture="environment">
+      <svg class="ico big"><use href="#i-upload"/></svg>
+      <span>drop or choose photos / videos</span>
+      <small>up to 300MB, nothing re-encoded</small>
+      <input id="file" type="file" accept="image/*,video/*" multiple>
     </label>
     <p>
       <label for="caption">caption</label>
@@ -131,29 +160,34 @@
     <output id="uploadStage" hidden></output>
     <p id="uploadError" role="alert"></p>
     <menu>
-      <button id="composeClose" type="button">close</button>
+      <button id="composeClose" type="button" class="ghost">close</button>
     </menu>
   </form>
 </dialog>
 
-<!-- post card template, cloned per item (Instagram-style single column) -->
 <template id="postTemplate">
   <article class="post">
     <header class="postHead">
       <data class="who"></data>
       <time class="when"></time>
     </header>
-    <button class="postMedia" type="button">
-      <img loading="lazy" decoding="async" alt="">
+    <button class="postMedia loading" type="button" aria-label="open">
+      <img decoding="async" alt="">
       <video muted loop playsinline preload="metadata" hidden></video>
+      <span class="playBadge" hidden><svg class="ico"><use href="#i-play"/></svg></span>
+      <span class="mediaFail">
+        <svg class="ico big"><use href="#i-image"/></svg>
+        <b>couldn't load this one</b>
+        <i><svg class="ico"><use href="#i-retry"/></svg>tap to retry</i>
+      </span>
     </button>
     <div class="postActions">
-      <button class="loveBtn" type="button" aria-pressed="false">
-        <span class="heart" aria-hidden="true"></span>
+      <button class="loveBtn" type="button" aria-pressed="false" aria-label="love">
+        <svg class="ico heart"><use href="#i-heart"/></svg>
         <output class="loveCount">0</output>
       </button>
-      <button class="commentToggle" type="button">
-        <span aria-hidden="true">&#9998;</span>
+      <button class="commentToggle" type="button" aria-label="comments">
+        <svg class="ico"><use href="#i-comment"/></svg>
         <output class="commentCount">0</output>
       </button>
     </div>
@@ -162,22 +196,22 @@
       <ul class="commentList"></ul>
       <form class="commentForm">
         <input type="text" maxlength="500" placeholder="add a comment…" required>
-        <button type="submit">post</button>
+        <button type="submit" class="primary" aria-label="post comment"><svg class="ico"><use href="#i-send"/></svg></button>
       </form>
     </section>
   </article>
 </template>
 
 <dialog id="viewer">
-  <button id="viewerClose" type="button" autofocus>&times;</button>
+  <button id="viewerClose" type="button" autofocus aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
   <div id="viewerBody"></div>
 </dialog>
 
 <nav id="mobileBar" hidden>
-  <button id="mobileHome" type="button" aria-current="page">feed</button>
-  <button id="mobileInvite" type="button" hidden>invite</button>
-  <button id="mobileUpload" type="button">+</button>
-  <button id="mobileLogout" type="button">log out</button>
+  <button id="mobileHome" type="button" aria-current="page"><svg class="ico"><use href="#i-home"/></svg><span>feed</span></button>
+  <button id="mobileUpload" type="button" aria-label="new post"><svg class="ico"><use href="#i-plus"/></svg></button>
+  <button id="mobileInvite" type="button" hidden><svg class="ico"><use href="#i-user-plus"/></svg><span>invite</span></button>
+  <button id="mobileLogout" type="button"><svg class="ico"><use href="#i-logout"/></svg><span>log out</span></button>
 </nav>
 
 <script src="/app.js" type="module"></script>

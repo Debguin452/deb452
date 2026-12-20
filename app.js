@@ -1,6 +1,25 @@
-// deb452 — plain client, no framework, no build step needed to run it.
 const $ = (sel, root = document) => root.querySelector(sel);
-const CHUNK_SIZE = 1_500_000; // must match functions/api/upload/init.js
+const CHUNK_SIZE = 1_500_000;
+
+const PENGUIN = `<svg class="penguin" viewBox="0 0 80 90" aria-hidden="true">
+  <ellipse class="pg-shadow" cx="40" cy="85" rx="20" ry="3.5"/>
+  <g class="pg-body">
+    <path class="pg-wing l" d="M19 44C8 54 8 68 14 74C22 70 25 58 24 46Z"/>
+    <path class="pg-wing r" d="M61 44C72 54 72 68 66 74C58 70 55 58 56 46Z"/>
+    <path class="pg-foot" d="M26 79Q21 85 28 86.5Q36 86.5 38 80Z"/>
+    <path class="pg-foot" d="M54 79Q59 85 52 86.5Q44 86.5 42 80Z"/>
+    <ellipse class="pg-torso" cx="40" cy="48" rx="22" ry="32"/>
+    <ellipse class="pg-belly" cx="40" cy="56" rx="14" ry="21"/>
+    <circle class="pg-eye" cx="31" cy="31" r="5.2"/>
+    <circle class="pg-eye" cx="49" cy="31" r="5.2"/>
+    <circle class="pg-pupil" cx="32" cy="32" r="2.3"/>
+    <circle class="pg-pupil" cx="50" cy="32" r="2.3"/>
+    <g class="pg-lids"><circle class="pg-lid" cx="31" cy="31" r="5.5"/><circle class="pg-lid" cx="49" cy="31" r="5.5"/></g>
+    <path class="pg-beak" d="M34 38.5Q40 35 46 38.5L40 47Z"/>
+  </g>
+</svg>`;
+
+const icon = (name, cls = '') => `<svg class="ico ${cls}"><use href="#i-${name}"/></svg>`;
 
 const status = $('#status');
 const toastEl = $('#toast');
@@ -25,13 +44,29 @@ const memoriesReel = $('#memoriesReel');
 const monthPicker = $('#monthPicker');
 const filterBreadcrumb = $('#filterBreadcrumb');
 const filterWho = $('#filterWho');
-
-let filter = { user: null, month: null };
 const mobileLogout = $('#mobileLogout');
 const mobileHome = $('#mobileHome');
 
+let filter = { user: null, month: null };
 let cursor = null;
 let me = null;
+let generation = 0;
+let loading = false;
+
+function mountPenguins(root = document) {
+  root.querySelectorAll('[data-penguin]').forEach((el) => {
+    if (!el.firstElementChild) el.innerHTML = PENGUIN;
+  });
+}
+
+function setLabel(btn, text) {
+  const span = btn.querySelector('span');
+  if (span) span.textContent = text;
+}
+
+function setIcon(btn, name) {
+  btn.querySelector('use')?.setAttribute('href', `#i-${name}`);
+}
 
 function toast(msg, ms = 2600) {
   status.textContent = msg;
@@ -41,15 +76,12 @@ function toast(msg, ms = 2600) {
   toast._t = setTimeout(() => toastEl.classList.remove('show'), ms);
 }
 
-// ---------------- session ----------------
 async function boot() {
+  mountPenguins();
   loadPulse();
   loadGuestbook();
   mobileBar.hidden = false;
 
-  // A friend-shared invite link looks like /?invite=CODE — prefill it into
-  // the register form so whoever opens it doesn't have to be told the code
-  // separately, then tidy the URL so it doesn't linger in history/shares.
   const params = new URLSearchParams(location.search);
   const invite = params.get('invite');
   if (invite) {
@@ -64,7 +96,7 @@ async function boot() {
       enterApp();
       return;
     }
-  } catch { /* offline/unconfigured — stay on the public landing */ }
+  } catch {}
   showSignedOut();
   if (invite) registerDialog.showModal();
 }
@@ -76,8 +108,9 @@ function showSignedOut() {
   inviteBtn.hidden = true;
   mobileInvite.hidden = true;
   signInNav.hidden = false;
-  mobileLogout.textContent = 'sign in';
-  mobileHome.textContent = 'home';
+  setLabel(mobileLogout, 'sign in');
+  setIcon(mobileLogout, 'login');
+  setLabel(mobileHome, 'home');
 }
 
 function enterApp() {
@@ -89,9 +122,10 @@ function enterApp() {
   logoutBtn.hidden = false;
   inviteBtn.hidden = false;
   mobileInvite.hidden = false;
-  mobileLogout.textContent = 'log out';
-  mobileHome.textContent = 'feed';
-  toast(`signed in as ${me}`);
+  setLabel(mobileLogout, 'log out');
+  setIcon(mobileLogout, 'logout');
+  setLabel(mobileHome, 'feed');
+  toast(`hey ${me}, welcome back`);
   loadMore(true);
   loadMemories();
   subscribeToUpdates();
@@ -105,16 +139,18 @@ async function loadMemories() {
     memoriesSection.hidden = !!(filter.user || filter.month);
     memoriesReel.innerHTML = d.items.map((item) => `
       <button class="memoryItem" type="button" data-id="${item.id}" data-kind="${item.kind}">
-        ${item.kind === 'video' ? `<video muted src="/api/media/${item.id}"></video>` : `<img loading="lazy" src="/api/media/${item.id}" alt="">`}
+        ${item.kind === 'video' ? `<video muted preload="metadata" src="/api/media/${item.id}"></video>` : `<img loading="lazy" src="/api/media/${item.id}" alt="">`}
         <span>${item.yearsAgo}y ago</span>
       </button>`).join('');
     memoriesReel.querySelectorAll('.memoryItem').forEach((btn, i) => {
       btn.addEventListener('click', () => openViewer(d.items[i], `/api/media/${d.items[i].id}`));
+      btn.querySelector('img, video')?.addEventListener('error', () => btn.remove());
     });
-  } catch { /* memories are a bonus, never block the feed over it */ }
+  } catch {}
 }
 
 signInNav.addEventListener('click', () => loginDialog.showModal());
+$('#heroSignIn').addEventListener('click', () => loginDialog.showModal());
 
 $('#loginForm').addEventListener('submit', async (e) => {
   const fd = new FormData(e.target);
@@ -156,7 +192,6 @@ async function doLogout() {
   location.reload();
 }
 
-// ---------------- invite link: one shared link, not per-friend ----------------
 async function shareInviteLink() {
   try {
     const r = await fetch('/api/invite-link');
@@ -180,7 +215,6 @@ async function shareInviteLink() {
 $('#inviteBtn').addEventListener('click', shareInviteLink);
 $('#mobileInvite').addEventListener('click', shareInviteLink);
 
-// ---------------- public landing: pulse + guestbook ----------------
 async function loadPulse() {
   const pulse = $('#pulse');
   try {
@@ -225,10 +259,9 @@ $('#guestbookForm').addEventListener('submit', async (e) => {
 });
 
 function escapeHtml(s) {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-// ---------------- feed ----------------
 function showSkeletons(n = 2) {
   for (let i = 0; i < n; i++) {
     const s = document.createElement('div');
@@ -237,58 +270,162 @@ function showSkeletons(n = 2) {
     feed.appendChild(s);
   }
 }
-function clearSkeletons() { feed.querySelectorAll('[data-skeleton]').forEach((n) => n.remove()); }
+
+function clearTransient() {
+  feed.querySelectorAll('[data-skeleton], .feedState').forEach((n) => n.remove());
+}
+
+function feedState({ mood = 'tilt', title, text, detail, actions = [] }) {
+  const box = document.createElement('div');
+  box.className = 'feedState';
+  box.innerHTML = `
+    <div class="mascot ${mood}" data-penguin></div>
+    <h3>${escapeHtml(title)}</h3>
+    <p>${escapeHtml(text)}</p>
+    ${detail ? `<code>${escapeHtml(detail)}</code>` : ''}`;
+  for (const a of actions) {
+    const el = document.createElement(a.href ? 'a' : 'button');
+    el.className = a.primary ? 'btn primary' : 'btn';
+    if (a.href) { el.href = a.href; el.target = '_blank'; el.rel = 'noopener'; }
+    else el.type = 'button';
+    el.innerHTML = `${icon(a.icon)}<span>${escapeHtml(a.label)}</span>`;
+    if (a.onClick) el.addEventListener('click', a.onClick);
+    box.appendChild(el);
+  }
+  mountPenguins(box);
+  feed.appendChild(box);
+}
+
+function reloadFeed() {
+  generation++;
+  cursor = null;
+  loading = false;
+  feed.innerHTML = '';
+  $('#loadMoreWrap').hidden = true;
+  loadMore(true);
+}
 
 function setFilter(next) {
   filter = { ...filter, ...next };
-  cursor = null;
-  feed.innerHTML = '';
   filterBreadcrumb.hidden = !filter.user;
   if (filter.user) filterWho.textContent = filter.user;
   memoriesSection.hidden = !!(filter.user || filter.month);
-  loadMore(true);
+  reloadFeed();
 }
 $('#clearFilter').addEventListener('click', () => setFilter({ user: null }));
 monthPicker.addEventListener('change', () => setFilter({ month: monthPicker.value || null }));
 
 async function loadMore(first = false) {
+  if (loading) return;
+  loading = true;
+  const gen = generation;
   feed.ariaBusy = 'true';
   showSkeletons();
+
   const url = new URL('/api/photos', location.origin);
   if (cursor) url.searchParams.set('cursor', cursor);
   if (filter.user) url.searchParams.set('user', filter.user);
   if (filter.month) url.searchParams.set('month', filter.month);
-  let data;
+
+  let data = null;
+  let failure = null;
   try {
     const r = await fetch(url);
-    data = r.ok ? await r.json() : { items: [], nextCursor: null };
+    const body = await r.json().catch(() => ({}));
+    if (r.ok) data = body;
+    else failure = { status: r.status, detail: body.detail || body.error || `HTTP ${r.status}` };
   } catch {
-    data = { items: [], nextCursor: null };
+    failure = { status: 0, detail: 'could not reach the server' };
   }
-  clearSkeletons();
-  for (const item of data.items) renderPost(item);
+
+  if (gen !== generation) return;
+  loading = false;
+  clearTransient();
+  feed.ariaBusy = 'false';
+
+  if (failure) {
+    if (failure.status === 401) { me = null; showSignedOut(); return; }
+    feedState({
+      mood: 'tilt',
+      title: 'the feed hit a snag',
+      text: 'the photos are safe — the server just couldn\u2019t list them.',
+      detail: failure.detail,
+      actions: [
+        { label: 'try again', icon: 'retry', primary: true, onClick: () => reloadFeed() },
+        { label: 'run a check', icon: 'alert', href: '/api/health' },
+      ],
+    });
+    return;
+  }
+
+  const startIndex = feed.querySelectorAll('.post').length;
+  data.items.forEach((item, i) => renderPost(item, { index: first ? i : 0, eager: startIndex + i < 3 }));
   cursor = data.nextCursor;
   $('#loadMoreWrap').hidden = !cursor;
-  feed.ariaBusy = 'false';
+
+  if (!feed.querySelector('.post')) {
+    const filtered = filter.user || filter.month;
+    feedState({
+      mood: '',
+      title: filtered ? 'nothing in this view' : 'nothing here yet',
+      text: filtered ? 'try another friend or month.' : 'be the first to add something. the penguin is waiting.',
+      actions: filtered
+        ? [{ label: 'show everyone', icon: 'home', primary: true, onClick: () => { monthPicker.value = ''; setFilter({ user: null, month: null }); } }]
+        : [{ label: 'add a photo', icon: 'plus', primary: true, onClick: () => composeDialog.showModal() }],
+    });
+  }
 }
 $('#loadMore').addEventListener('click', () => loadMore());
 
-function renderPost(item, { prepend = false } = {}) {
+const playObserver = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    const v = e.target;
+    if (e.isIntersecting && e.intersectionRatio > 0.6) v.play().catch(() => {});
+    else v.pause();
+  }
+}, { threshold: [0, 0.6, 1] });
+
+function wireMedia(media, el, src, kind, eager) {
+  const done = () => { media.classList.remove('loading', 'broken'); media.classList.add('loaded'); };
+  const fail = () => { media.classList.remove('loading', 'loaded'); media.classList.add('broken'); };
+  el.addEventListener(kind === 'video' ? 'loadeddata' : 'load', done);
+  el.addEventListener('error', fail);
+  if (kind !== 'video' && !eager) el.loading = 'lazy';
+  el.src = src;
+  if (kind === 'video') playObserver.observe(el);
+  media._retry = () => {
+    media.classList.remove('broken');
+    media.classList.add('loading');
+    el.src = `${src}?r=${Date.now()}`;
+    if (kind === 'video') el.load();
+  };
+}
+
+function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
   const node = postTpl.content.cloneNode(true);
   const article = node.querySelector('.post');
   article.dataset.id = item.id;
+  article.dataset.i = '';
+  article.style.setProperty('--i', Math.min(index, 6));
 
+  const media = node.querySelector('.postMedia');
   const img = node.querySelector('img');
   const video = node.querySelector('video');
   const src = `/api/media/${item.id}`;
   if (item.kind === 'video') {
-    video.hidden = false; video.src = src; img.remove();
+    video.hidden = false;
+    img.remove();
+    node.querySelector('.playBadge').hidden = false;
+    wireMedia(media, video, src, 'video', eager);
   } else {
-    img.src = src; img.alt = item.caption || `photo from ${item.user}`; video.remove();
+    video.remove();
+    img.alt = item.caption || `photo from ${item.user}`;
+    wireMedia(media, img, src, 'image', eager);
   }
 
   const who = node.querySelector('.who');
   who.textContent = item.user;
+  who.dataset.initial = item.user.charAt(0);
   who.addEventListener('click', () => setFilter({ user: item.user }));
   const time = node.querySelector('.when');
   time.textContent = relTime(item.createdAt);
@@ -307,19 +444,46 @@ function renderPost(item, { prepend = false } = {}) {
   node.querySelector('.commentToggle').addEventListener('click', () => toggleComments(item.id, commentSection));
   node.querySelector('.commentForm').addEventListener('submit', (e) => submitComment(e, item.id, commentSection));
 
-  node.querySelector('.postMedia').addEventListener('click', () => openViewer(item, src));
+  media.addEventListener('click', () => {
+    if (media.classList.contains('broken')) { media._retry(); return; }
+    if (media.classList.contains('loading')) return;
+    openViewer(item, src);
+  });
 
   if (prepend) feed.prepend(node); else feed.appendChild(node);
 }
 
+function celebrate(btn) {
+  btn.classList.remove('pop');
+  void btn.offsetWidth;
+  btn.classList.add('pop');
+  setTimeout(() => btn.classList.remove('pop'), 700);
+}
+
+function setLove(btn, loved, count) {
+  btn.setAttribute('aria-pressed', String(loved));
+  const out = btn.querySelector('.loveCount');
+  out.textContent = count;
+  out.classList.remove('bump');
+  void out.offsetWidth;
+  out.classList.add('bump');
+}
+
 async function toggleLove(id, btn) {
+  const was = btn.getAttribute('aria-pressed') === 'true';
+  const count = Number(btn.querySelector('.loveCount').textContent) || 0;
+  setLove(btn, !was, Math.max(0, count + (was ? -1 : 1)));
+  if (!was) celebrate(btn);
   btn.disabled = true;
   try {
     const r = await fetch(`/api/media/${id}/love`, { method: 'POST' });
-    if (!r.ok) return;
+    if (!r.ok) throw new Error('love failed');
     const d = await r.json();
     btn.setAttribute('aria-pressed', String(d.loved));
-    btn.parentElement.querySelector('.loveCount').textContent = d.count;
+    btn.querySelector('.loveCount').textContent = d.count;
+  } catch {
+    setLove(btn, was, count);
+    toast('couldn\u2019t save that heart — try again');
   } finally {
     btn.disabled = false;
   }
@@ -330,11 +494,11 @@ async function toggleComments(id, section) {
   if (section.hidden || section.dataset.loaded) return;
   const list = section.querySelector('.commentList');
   list.innerHTML = '<li>loading\u2026</li>';
-  const r = await fetch(`/api/media/${id}/comments`);
-  const d = r.ok ? await r.json() : { comments: [] };
+  const r = await fetch(`/api/media/${id}/comments`).catch(() => null);
+  const d = r && r.ok ? await r.json() : { comments: [] };
   list.innerHTML = d.comments.length
     ? d.comments.map((c) => `<li><b>${escapeHtml(c.user)}</b>${escapeHtml(c.text)}</li>`).join('')
-    : '<li>no comments yet.</li>';
+    : '<li>no comments yet. say something.</li>';
   section.dataset.loaded = '1';
 }
 
@@ -347,7 +511,7 @@ async function submitComment(e, id, section) {
   if (!r.ok) { toast('comment failed \u2014 try again'); return; }
   const c = await r.json();
   const list = section.querySelector('.commentList');
-  if (list.children.length === 1 && list.textContent.includes('no comments')) list.innerHTML = '';
+  if (list.children.length === 1 && /no comments|loading/.test(list.textContent)) list.innerHTML = '';
   list.insertAdjacentHTML('beforeend', `<li><b>${escapeHtml(c.user)}</b>${escapeHtml(c.text)}</li>`);
   const countOut = document.querySelector(`.post[data-id="${id}"] .commentCount`);
   if (countOut) countOut.textContent = Number(countOut.textContent) + 1;
@@ -361,18 +525,18 @@ function relTime(ts) {
   return 'just now';
 }
 
-// ---------------- full-bleed, zoomable viewer ----------------
 function openViewer(item, src) {
   const isVideo = item.kind === 'video';
   viewerBody.innerHTML = isVideo
     ? `<video src="${src}" controls autoplay playsinline></video>`
     : `<img src="${src}" alt="">`;
-  if (!isVideo) enableZoom(viewerBody.querySelector('img'));
+  const el = viewerBody.querySelector('img, video');
+  el.addEventListener('error', () => { viewer.close(); toast('couldn\u2019t load that one'); });
+  if (!isVideo) enableZoom(el);
   if (document.startViewTransition) document.startViewTransition(() => viewer.showModal());
   else viewer.showModal();
 }
-// Pinch-to-zoom (two pointers), drag-to-pan once zoomed, and a double-tap/
-// double-click shortcut to 2.5x — all plain Pointer Events, no library.
+
 function enableZoom(img) {
   const pointers = new Map();
   let scale = 1, startScale = 1, startDist = 0;
@@ -418,11 +582,14 @@ function enableZoom(img) {
   function toggleZoom() {
     scale = scale > 1 ? 1 : 2.5;
     tx = 0; ty = 0;
+    img.style.transition = 'transform .35s cubic-bezier(.22,1,.36,1)';
     apply();
+    setTimeout(() => { img.style.transition = ''; }, 380);
   }
   img.addEventListener('dblclick', toggleZoom);
   let lastTap = 0;
-  img.addEventListener('pointerup', () => {
+  img.addEventListener('pointerup', (e) => {
+    if (e.pointerType === 'mouse') return;
     const now = Date.now();
     if (now - lastTap < 300) toggleZoom();
     lastTap = now;
@@ -431,9 +598,9 @@ function enableZoom(img) {
 
 $('#viewerClose').addEventListener('click', () => viewer.close());
 viewer.addEventListener('click', (e) => { if (e.target === viewer) viewer.close(); });
+viewer.addEventListener('close', () => { viewerBody.innerHTML = ''; });
 
-// ---------------- upload: lossless, chunked, hash-verified ----------------
-$('#uploadForm').addEventListener('submit', (e) => e.preventDefault()); // Enter in the caption field must not submit/reload
+$('#uploadForm').addEventListener('submit', (e) => e.preventDefault());
 
 $('#file').addEventListener('change', async (e) => {
   const files = [...e.target.files];
@@ -453,9 +620,6 @@ async function sha256Hex(bytes) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-// Streams the file through gzip (lossless \u2014 no pixels, frames, or audio
-// touched) and slices the *compressed* output into fixed-size chunks without
-// O(n^2) re-copying, so this stays fast even at 300MB.
 async function losslessChunks(file) {
   const reader = file.stream().pipeThrough(new CompressionStream('gzip')).getReader();
   const pending = [];
@@ -540,7 +704,7 @@ async function handleFile(file) {
   try {
     const kind = file.type.startsWith('video/') ? 'video' : 'image';
 
-    stage.textContent = 'starting\u2026';
+    stage.textContent = 'warming up the penguin\u2026';
     const initRes = await fetch('/api/upload/init', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -549,16 +713,16 @@ async function handleFile(file) {
     if (!initRes.ok) throw new Error((await initRes.json().catch(() => ({}))).error || 'could not start upload');
     const { mediaId } = await initRes.json();
 
-    stage.textContent = 'compressing (lossless)\u2026';
+    stage.textContent = 'packing it lossless\u2026';
     const chunks = await losslessChunks(file);
 
-    stage.textContent = `uploading 0/${chunks.length} pieces\u2026`;
+    stage.textContent = `sending 0/${chunks.length} pieces\u2026`;
     const hashes = await uploadChunksParallel(mediaId, chunks, (done, total) => {
       bar.value = Math.round((done / total) * 100);
-      stage.textContent = `uploading ${done}/${total} pieces\u2026`;
+      stage.textContent = `sending ${done}/${total} pieces\u2026`;
     });
 
-    stage.textContent = 'verifying\u2026';
+    stage.textContent = 'checking every byte\u2026';
     const manifestSha256 = await sha256Hex(new TextEncoder().encode(hashes.join(',')));
     const completeRes = await fetch('/api/upload/complete', {
       method: 'POST',
@@ -567,10 +731,12 @@ async function handleFile(file) {
     });
     if (!completeRes.ok) throw new Error((await completeRes.json().catch(() => ({}))).error || 'could not finish upload');
 
-    renderPost({ id: mediaId, user: me, kind, caption, createdAt: Date.now(), loveCount: 0, loved: false, commentCount: 0 }, { prepend: true });
+    clearTransient();
+    renderPost({ id: mediaId, user: me, kind, caption, createdAt: Date.now(), loveCount: 0, loved: false, commentCount: 0 }, { prepend: true, eager: true });
     $('#caption').value = '';
     composeDialog.close();
-    toast('posted!');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    toast('posted. the penguin approves.');
   } catch (ex) {
     err.textContent = ex.message || 'upload failed.';
   } finally {
@@ -579,8 +745,6 @@ async function handleFile(file) {
   }
 }
 
-// ---------------- live "someone posted" notifications ----------------
-// Free, serverless, fire-and-forget pub/sub via ntfy.sh \u2014 no account, no server push infra.
 function subscribeToUpdates() {
   if (!('EventSource' in window)) return;
   const topic = document.querySelector('meta[name="ntfy-topic"]')?.content;
@@ -591,11 +755,9 @@ function subscribeToUpdates() {
       const msg = JSON.parse(e.data);
       if (msg.event === 'message') {
         toast(msg.message || 'new post');
-        cursor = null;
-        feed.innerHTML = '';
-        loadMore(true);
+        reloadFeed();
       }
-    } catch { /* ignore malformed pings */ }
+    } catch {}
   };
 }
 

@@ -57,10 +57,7 @@ wrangler pages secret put NTFY_TOPIC       # a random string, e.g. deb452-xk2p9q
 
 Then update the `ntfy-topic` `<meta>` tag in `index.html` to match `NTFY_TOPIC`.
 
-**If you change the schema later** (adding `caption`, `reactions`, `comments`,
-`guestbook`, or any new column), re-run `wrangler d1 execute` with the new
-`schema.sql` — every statement in it is `CREATE TABLE IF NOT EXISTS`, so it's
-safe to run again on a database that already has some of the tables.
+**Schema changes** are applied automatically. On the first request after a deploy, `functions/api/_lib/schema.js` creates any missing tables, adds any missing `media`/`users` columns, copies legacy `size`/`manifest_hash` values across, and normalises old status values to `ready`. Open `/api/health` while signed in to see what it did, the live column list, and a count of posts by status. `schema.sql` stays the reference for a fresh database.
 
 ## Connecting GitHub
 
