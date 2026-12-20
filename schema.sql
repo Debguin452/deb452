@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS media (
   chunk_size      INTEGER NOT NULL,
   chunk_count     INTEGER NOT NULL,
   manifest_sha256 TEXT,                   -- hash of the ordered per-chunk hashes; set on complete
-  status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'ready', 'failed')),
+  status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'complete', 'failed')),
   created_at      INTEGER NOT NULL
 );
 

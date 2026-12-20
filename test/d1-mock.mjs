@@ -1,0 +1,54 @@
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const schemaSql = readFileSync(path.join(__dirname, '..', 'schema.sql'), 'utf8');
+
+function wrapStatement(db, sql) {
+  let boundArgs = [];
+  const api = {
+    bind(...args) {
+      boundArgs = args;
+      return api;
+    },
+    async run() {
+      const stmt = db.prepare(sql);
+      const info = stmt.run(...boundArgs);
+      return { success: true, meta: { last_row_id: Number(info.lastInsertRowid) } };
+    },
+    async first() {
+      const stmt = db.prepare(sql);
+      const row = stmt.get(...boundArgs);
+      return row === undefined ? null : row;
+    },
+    async all() {
+      const stmt = db.prepare(sql);
+      const results = stmt.all(...boundArgs);
+      return { results };
+    },
+  };
+  return api;
+}
+
+export const currentSchemaSql = schemaSql;
+
+// bootstrapSql lets a test start from an arbitrary (e.g. historical) schema
+// instead of the current one, to exercise the self-healing migration logic
+// in functions/api/_lib/schema.js against real past shapes.
+export function makeD1(bootstrapSql = schemaSql) {
+  const db = new DatabaseSync(':memory:');
+  if (bootstrapSql) db.exec(bootstrapSql);
+  return {
+    _raw: db,
+    prepare(sql) {
+      return wrapStatement(db, sql);
+    },
+    async batch(stmts) {
+      const out = [];
+      for (const s of stmts) out.push(await s.run());
+      return out;
+    },
+  };
+}

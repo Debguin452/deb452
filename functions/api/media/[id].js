@@ -4,6 +4,30 @@ import { safe } from '../_lib/safe.js';
 
 const BATCH_ROWS = 6;
 
+export const onRequestDelete = safe(async ({ request, env, params }) => {
+  const user = await getUser(request, env);
+  if (!user) return json({ error: 'sign in required' }, { status: 401 });
+
+  const limited = await enforceRateLimit(request, env, { name: 'media-delete', limit: 60, windowSeconds: 3600 });
+  if (limited) return limited;
+
+  const id = Number(params.id);
+  if (!Number.isInteger(id)) return json({ error: 'bad id' }, { status: 400 });
+
+  const owner = await env.DB.prepare('SELECT username FROM media WHERE id = ?').bind(id).first();
+  if (!owner) return json({ error: 'post not found' }, { status: 404 });
+  if (owner.username !== user) return json({ error: 'not your post' }, { status: 403 });
+
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM media_chunks WHERE media_id = ?').bind(id),
+    env.DB.prepare('DELETE FROM reactions WHERE media_id = ?').bind(id),
+    env.DB.prepare('DELETE FROM comments WHERE media_id = ?').bind(id),
+    env.DB.prepare('DELETE FROM media WHERE id = ?').bind(id),
+  ]);
+
+  return json({ deleted: id });
+});
+
 export const onRequestGet = safe(async ({ request, env, params }) => {
   const user = await getUser(request, env);
   if (!user) return json({ error: 'sign in required' }, { status: 401 });

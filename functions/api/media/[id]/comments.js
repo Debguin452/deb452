@@ -13,10 +13,12 @@ export const onRequestGet = safe(async ({ request, env, params }) => {
 
   const id = Number(params.id);
   const { results } = await env.DB.prepare(
-    'SELECT username, text, created_at FROM comments WHERE media_id = ? ORDER BY id ASC LIMIT 200'
+    'SELECT id, username, text, created_at FROM comments WHERE media_id = ? ORDER BY id ASC LIMIT 200'
   ).bind(id).all();
 
-  return json({ comments: results.map((r) => ({ user: r.username, text: r.text, createdAt: r.created_at })) });
+  return json({
+    comments: results.map((r) => ({ id: r.id, user: r.username, text: r.text, createdAt: r.created_at })),
+  });
 });
 
 export const onRequestPost = safe(async ({ request, env, params }) => {
@@ -37,8 +39,9 @@ export const onRequestPost = safe(async ({ request, env, params }) => {
   if (!media) return json({ error: 'post not found' }, { status: 404 });
 
   const createdAt = Date.now();
-  await env.DB.prepare('INSERT INTO comments (media_id, username, text, created_at) VALUES (?, ?, ?, ?)')
-    .bind(id, user, text, createdAt).run();
+  const inserted = await env.DB.prepare(
+    'INSERT INTO comments (media_id, username, text, created_at) VALUES (?, ?, ?, ?) RETURNING id'
+  ).bind(id, user, text, createdAt).first();
 
-  return json({ user, text, createdAt });
+  return json({ id: inserted.id, user, text, createdAt });
 });

@@ -431,6 +431,12 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
   time.textContent = relTime(item.createdAt);
   time.dateTime = new Date(item.createdAt).toISOString();
 
+  const deleteBtn = node.querySelector('.deleteBtn');
+  if (item.user === me) {
+    deleteBtn.hidden = false;
+    deleteBtn.addEventListener('click', () => deletePost(item.id, article));
+  }
+
   const caption = node.querySelector('.caption');
   caption.innerHTML = item.caption ? `<span class="who">${escapeHtml(item.user)}</span>${escapeHtml(item.caption)}` : '';
 
@@ -489,6 +495,20 @@ async function toggleLove(id, btn) {
   }
 }
 
+function commentLi(id, c) {
+  const mine = c.user === me;
+  return `<li data-id="${c.id}"><b>${escapeHtml(c.user)}</b><span>${escapeHtml(c.text)}</span>${
+    mine
+      ? `<button class="deleteBtn" type="button" aria-label="delete comment"><svg class="ico"><use href="#i-trash"/></svg></button>`
+      : ''
+  }</li>`;
+}
+
+function wireCommentDelete(li, mediaId) {
+  const btn = li.querySelector('.deleteBtn');
+  if (btn) btn.addEventListener('click', () => deleteComment(mediaId, li));
+}
+
 async function toggleComments(id, section) {
   section.hidden = !section.hidden;
   if (section.hidden || section.dataset.loaded) return;
@@ -497,8 +517,9 @@ async function toggleComments(id, section) {
   const r = await fetch(`/api/media/${id}/comments`).catch(() => null);
   const d = r && r.ok ? await r.json() : { comments: [] };
   list.innerHTML = d.comments.length
-    ? d.comments.map((c) => `<li><b>${escapeHtml(c.user)}</b>${escapeHtml(c.text)}</li>`).join('')
+    ? d.comments.map((c) => commentLi(id, c)).join('')
     : '<li>no comments yet. say something.</li>';
+  list.querySelectorAll('li[data-id]').forEach((li) => wireCommentDelete(li, id));
   section.dataset.loaded = '1';
 }
 
@@ -512,10 +533,39 @@ async function submitComment(e, id, section) {
   const c = await r.json();
   const list = section.querySelector('.commentList');
   if (list.children.length === 1 && /no comments|loading/.test(list.textContent)) list.innerHTML = '';
-  list.insertAdjacentHTML('beforeend', `<li><b>${escapeHtml(c.user)}</b>${escapeHtml(c.text)}</li>`);
+  list.insertAdjacentHTML('beforeend', commentLi(id, c));
+  wireCommentDelete(list.lastElementChild, id);
   const countOut = document.querySelector(`.post[data-id="${id}"] .commentCount`);
   if (countOut) countOut.textContent = Number(countOut.textContent) + 1;
   input.value = '';
+}
+
+async function deleteComment(mediaId, li) {
+  const id = li.dataset.id;
+  li.classList.add('removing');
+  try {
+    const r = await fetch(`/api/media/${mediaId}/comments/${id}`, { method: 'DELETE' });
+    if (!r.ok) throw new Error('delete failed');
+    li.remove();
+    const countOut = document.querySelector(`.post[data-id="${mediaId}"] .commentCount`);
+    if (countOut) countOut.textContent = Math.max(0, Number(countOut.textContent) - 1);
+  } catch {
+    li.classList.remove('removing');
+    toast('couldn\u2019t delete that comment \u2014 try again');
+  }
+}
+
+async function deletePost(id, article) {
+  if (!confirm('delete this post? this can\u2019t be undone.')) return;
+  article.classList.add('removing');
+  try {
+    const r = await fetch(`/api/media/${id}`, { method: 'DELETE' });
+    if (!r.ok) throw new Error('delete failed');
+    article.remove();
+  } catch {
+    article.classList.remove('removing');
+    toast('couldn\u2019t delete that post \u2014 try again');
+  }
 }
 
 function relTime(ts) {
