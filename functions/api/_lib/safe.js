@@ -4,7 +4,7 @@ export function safe(handler) {
   return async (ctx) => {
     try {
       assertBindings(ctx.env);
-      await ensureSchema(ctx.env.DB);
+      await ensureSchema(ctx.env.DB, ctx.env.RATE_LIMIT);
       return await handler(ctx);
     } catch (err) {
       console.error('deb452 error:', err && err.stack ? err.stack : err);

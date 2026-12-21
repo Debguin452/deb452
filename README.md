@@ -58,6 +58,22 @@ wrangler pages secret put NTFY_TOPIC       # a random string, e.g. deb452-xk2p9q
 
 Then update the `ntfy-topic` `<meta>` tag in `index.html` to match `NTFY_TOPIC`.
 
+**Country access gate.** `functions/_middleware.js` only lets through requests
+Cloudflare tags as coming from India (`request.cf.country === "IN"`) —
+everything else gets a plain 403, before any database or KV call runs. This
+is a blunt attack-surface reducer, not real security: Cloudflare's geo-IP
+isn't perfect, and anyone (bot or friend) can appear to be in India with a
+VPN. It mainly just keeps out the bulk of untargeted scanner traffic that
+never routes through India. If a friend will be travelling, add their
+country without a code change or redeploy:
+
+```bash
+wrangler pages secret put ALLOWED_COUNTRIES   # e.g. "IN,AE,US" — comma-separated ISO codes
+```
+
+(A plain env var works too, not just a secret — it isn't sensitive. It
+defaults to `IN` if never set.)
+
 **Schema changes** are applied automatically, and cover every historical shape this schema has ever had: `functions/api/_lib/schema.js` creates any missing tables, adds any missing `media`/`users` columns, copies legacy `size`/`manifest_hash` values across, migrates the very first (pre-chunking, single-BLOB) upload format into the current chunked one, rebuilds the `media` table if an older `status` CHECK constraint is blocking `'complete'`, and normalises old status values. Open `/api/health` while signed in to see what it did, the live column list, and a count of posts by status. `schema.sql` stays the reference for a fresh database.
 
 ## Connecting GitHub

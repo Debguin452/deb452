@@ -1097,7 +1097,9 @@ async function uploadOneChunk(mediaId, index, bytes, hash, retries = 3) {
 
   if (networkError) throw new Error(`chunk ${index}: network error — ${networkError.message || 'could not reach the server'}`);
   const body = await r.json().catch(() => ({}));
-  throw new Error(`chunk ${index}: ${body.error || body.detail || `server returned HTTP ${r.status}`}`);
+  // `detail` (set by the server's catch-all handler) carries the real reason;
+  // `error` alone is often just the generic string "server error" and hides it.
+  throw new Error(`chunk ${index}: ${body.detail || body.error || `server returned HTTP ${r.status}`}`);
 }
 
 async function handleFile(file) {
@@ -1112,17 +1114,31 @@ async function handleFile(file) {
   try {
     const kind = file.type.startsWith('video/') ? 'video' : 'image';
 
+    // Compress FIRST, then tell the server the real (post-gzip) byte count.
+    // The server works out how many 1.5MB chunks to expect from whatever
+    // size it's given — if that were the original file size (pre-gzip), it
+    // can land on a different chunk count than losslessChunks() actually
+    // produces: already-compressed media (photos, video) barely shrinks
+    // under gzip, and gzip's own small per-stream overhead can push the
+    // real compressed size just over a 1.5MB boundary the original size
+    // was just under, silently adding one extra chunk the server never
+    // allocated room for. Measuring the real, already-compressed bytes
+    // keeps the two counts identical by construction.
+    stage.textContent = 'packing it lossless\u2026';
+    const chunks = await losslessChunks(file);
+    const compressedSize = chunks.reduce((n, c) => n + c.length, 0);
+
     stage.textContent = 'warming up the penguin\u2026';
     const initRes = await fetch('/api/upload/init', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind, mime: file.type || (kind === 'video' ? 'video/mp4' : 'image/jpeg'), originalSize: file.size, caption }),
+      body: JSON.stringify({ kind, mime: file.type || (kind === 'video' ? 'video/mp4' : 'image/jpeg'), originalSize: compressedSize, caption }),
     });
-    if (!initRes.ok) throw new Error((await initRes.json().catch(() => ({}))).error || 'could not start upload');
+    if (!initRes.ok) {
+      const b = await initRes.json().catch(() => ({}));
+      throw new Error(b.detail || b.error || 'could not start upload');
+    }
     const { mediaId } = await initRes.json();
-
-    stage.textContent = 'packing it lossless\u2026';
-    const chunks = await losslessChunks(file);
 
     stage.textContent = `sending 0/${chunks.length} pieces\u2026`;
     const hashes = await uploadChunksParallel(mediaId, chunks, (done, total) => {
@@ -1137,7 +1153,10 @@ async function handleFile(file) {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ mediaId, manifestSha256 }),
     });
-    if (!completeRes.ok) throw new Error((await completeRes.json().catch(() => ({}))).error || 'could not finish upload');
+    if (!completeRes.ok) {
+      const b = await completeRes.json().catch(() => ({}));
+      throw new Error(b.detail || b.error || 'could not finish upload');
+    }
 
     clearTransient();
     renderPost({ id: mediaId, user: me, kind, caption, createdAt: Date.now(), loveCount: 0, loved: false, commentCount: 0 }, { prepend: true, eager: true });

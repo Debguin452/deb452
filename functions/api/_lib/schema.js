@@ -283,12 +283,57 @@ async function heal(db) {
   ).run());
 }
 
-export function ensureSchema(db) {
+// heal() above runs a real batch of PRAGMA/SELECT/ALTER/UPDATE statements —
+// cheap once, but Cloudflare Workers typically hands each request a fresh
+// `env.DB` object, so the WeakMap below only ever catches repeat calls
+// within the SAME request (several handlers in one invocation), never
+// across requests. Without the KV gate below, every single request to the
+// whole site — every feed load, every chunk of every upload — reran the
+// full heal() pass, including a table scan in migrateLegacyBlobMedia(). On
+// D1's free tier that burns through the daily row read/write quota fast
+// (Cloudflare began enforcing that quota in September 2026 — queries past
+// it fail outright, which is exactly the opaque "chunk N: server error"
+// symptom a quota breach produces here, caught by safe()'s catch-all).
+// Once a heal pass finishes clean, the KV flag lets every other isolate
+// skip straight past heal() — zero D1 queries — for the TTL window. Only a
+// genuinely new deploy (new columns, etc.) needs re-healing, and that can
+// wait up to the TTL rather than re-running on literally every request.
+const SCHEMA_HEALTHY_KEY = '__schema_healthy__';
+const SCHEMA_HEALTHY_TTL_SECONDS = 3600; // 1 hour
+
+async function kvGet(kv, key) {
+  if (!kv) return null;
+  try {
+    return await kv.get(key);
+  } catch {
+    return null; // fail open — treat as "not cached", never as a reason to error
+  }
+}
+
+async function kvPut(kv, key, value, opts) {
+  if (!kv) return;
+  try {
+    await kv.put(key, value, opts);
+  } catch { /* best-effort cache — a miss here just means next request re-heals */ }
+}
+
+export async function ensureSchema(db, kv) {
   if (!pendingByDb.has(db)) {
-    pendingByDb.set(db, heal(db).catch((err) => {
-      report.ok = false;
-      report.errors.push(String((err && err.message) || err));
-    }));
+    pendingByDb.set(db, (async () => {
+      if (await kvGet(kv, SCHEMA_HEALTHY_KEY)) {
+        report = { ok: true, actions: ['skipped — healed recently (cached)'], errors: [] };
+        return;
+      }
+      try {
+        await heal(db);
+      } catch (err) {
+        report.ok = false;
+        report.errors.push(String((err && err.message) || err));
+      }
+      if (report.ok && !report.errors.length) {
+        await kvPut(kv, SCHEMA_HEALTHY_KEY, '1', { expirationTtl: SCHEMA_HEALTHY_TTL_SECONDS });
+      }
+    })());
   }
   return pendingByDb.get(db);
 }

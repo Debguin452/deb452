@@ -6,11 +6,20 @@ import path from 'node:path';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schemaSql = readFileSync(path.join(__dirname, '..', 'schema.sql'), 'utf8');
 
+// Real Cloudflare D1 accepts a raw ArrayBuffer for a BLOB parameter; Node's
+// built-in node:sqlite (used here to mock D1 for tests) does not — it wants
+// a Buffer/Uint8Array. Normalise at bind time so tests can bind exactly what
+// production code binds (request.arrayBuffer()) without every test needing
+// to know about this mock-only quirk.
+function normalizeBindArg(value) {
+  return value instanceof ArrayBuffer ? Buffer.from(value) : value;
+}
+
 function wrapStatement(db, sql) {
   let boundArgs = [];
   const api = {
     bind(...args) {
-      boundArgs = args;
+      boundArgs = args.map(normalizeBindArg);
       return api;
     },
     async run() {

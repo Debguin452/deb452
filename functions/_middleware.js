@@ -1,11 +1,15 @@
 // Site-wide guard. Cloudflare Pages routes EVERY request — static files
 // included — through functions/_middleware.js first when one exists, so this
-// is the one place that can actually ban an IP from the whole site, not just
-// one API route.
+// is the one place that can actually ban an IP (or a whole country) from the
+// site, not just one API route.
 //
-// Two triggers, both instant and both written to the same free RATE_LIMIT KV
-// namespace the rest of the app already uses (key ban:<ip>, long TTL — no new
-// binding needed):
+// Checked first, before anything else: a country allowlist (default
+// India-only, see allowedCountries() below) that rejects non-matching
+// traffic before it costs a single KV read.
+//
+// Then, for allowed traffic, two more triggers, both instant and both
+// written to the same free RATE_LIMIT KV namespace the rest of the app
+// already uses (key ban:<ip>, long TTL — no new binding needed):
 //   1. a request for a path with zero legitimate reason to exist here —
 //      .env, .git/config, wp-login.php, id_rsa, etc. Banned on the first hit.
 //   2. an IP racking up a lot of 404s in a short window — banned after a
@@ -19,6 +23,50 @@
 const BAN_TTL_SECONDS = 30 * 24 * 3600;     // 30 days — long, but self-heals rather than being forever
 const NOTFOUND_WINDOW_SECONDS = 300;        // 5 minutes
 const NOTFOUND_BAN_THRESHOLD = 15;          // this many 404s from one IP inside the window -> ban
+
+// Country allowlist. Cloudflare stamps every request with request.cf.country
+// (an ISO 3166-1 alpha-2 code, e.g. "IN") for free on Pages Functions — no
+// extra service or paid plan needed. Checked first, before the IP-ban lookup
+// below, so traffic from outside the list never touches KV at all: cheaper,
+// and it means a flood of foreign scanner traffic can't eat into the
+// RATE_LIMIT namespace's free daily write/read quota.
+//
+// Default is India-only. Override by setting an ALLOWED_COUNTRIES env var
+// (comma-separated ISO codes, e.g. "IN,AE,US") in the Pages project settings
+// if a friend will be travelling and needs another country added — no code
+// change or redeploy needed for that.
+//
+// Honest limits, worth knowing: this is a coarse attack-surface reducer, not
+// a real security boundary. Cloudflare's geo-IP data is usually right but
+// not infallible, and anyone (bot or friend) can trivially appear to be in
+// India by using a VPN set to an Indian exit node — so a motivated attacker
+// is not actually kept out by this. What it does reliably stop is the bulk
+// of untargeted scanner/bot traffic that comes from everywhere *except*
+// India and never bothers routing through it. A real friend who travels
+// abroad without a VPN will be blocked here unless their country is added to
+// ALLOWED_COUNTRIES first.
+function allowedCountries(env) {
+  const raw = (env.ALLOWED_COUNTRIES || 'IN').toUpperCase();
+  return new Set(raw.split(',').map((c) => c.trim()).filter(Boolean));
+}
+
+// request.cf.country is "T1" for Tor exit nodes and "XX", or simply missing,
+// when Cloudflare can't determine a country — both treated as not-allowed
+// here, in keeping with this being a security-motivated, allowlist-style
+// gate rather than a denylist of specific bad countries.
+function countryAllowed(env, request) {
+  const country = request.cf && request.cf.country;
+  if (!country) return false;
+  return allowedCountries(env).has(String(country).toUpperCase());
+}
+
+function geoBlockedResponse() {
+  return new Response(
+    'OurPhoto is only reachable from India right now.\n' +
+      'Travelling and need access? Ask whoever runs the site to add your country.',
+    { status: 403, headers: { 'content-type': 'text/plain; charset=utf-8' } }
+  );
+}
 
 // No legitimate reason for any real visitor or this app itself to ever
 // request these. Deliberately does NOT include generic User-Agent sniffing —
@@ -89,6 +137,10 @@ async function recordNotFound(env, ip) {
 }
 
 export async function onRequest({ request, env, next }) {
+  if (!countryAllowed(env, request)) {
+    return geoBlockedResponse();
+  }
+
   const ip = request.headers.get('cf-connecting-ip') || 'unknown';
 
   if (await isBanned(env, ip)) {
