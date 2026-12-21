@@ -2,20 +2,97 @@ import { enforceRateLimit } from './_lib/ratelimit.js';
 import { getUser, json } from './_lib/auth.js';
 import { safe } from './_lib/safe.js';
 
-const PAGE_SIZE = 12; // smaller pages — this is a feed, not a grid, now
+const PAGE_SIZE = 12;
+const TARGET_BUFFER_SIZE = PAGE_SIZE * 2;
+const RECENCY_HALF_LIFE_HOURS = 30;
+const MAX_CONSECUTIVE_SAME_AUTHOR = 2;
 
-export const onRequestGet = safe(async ({ request, env }) => {
-  const user = await getUser(request, env);
-  if (!user) return json({ error: 'sign in required' }, { status: 401 });
+export function encodeFeedCursor(state) {
+  return btoa(JSON.stringify(state)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
 
-  const limited = await enforceRateLimit(request, env, { name: 'photos', limit: 120, windowSeconds: 60 });
-  if (limited) return limited;
+export function decodeFeedCursor(raw) {
+  if (!raw) return { before: null, pending: [], exhausted: false };
+  try {
+    const b64 = raw.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+    const state = JSON.parse(atob(b64 + pad));
+    return {
+      before: Number.isFinite(state.b) ? state.b : null,
+      pending: Array.isArray(state.p) ? state.p.filter((n) => Number.isFinite(n)) : [],
+      exhausted: !!state.x,
+    };
+  } catch {
+    const legacyBeforeId = Number(raw);
+    return { before: Number.isFinite(legacyBeforeId) ? legacyBeforeId : null, pending: [], exhausted: false };
+  }
+}
 
-  const url = new URL(request.url);
-  const cursor = url.searchParams.get('cursor');
-  const filterUser = url.searchParams.get('user');
-  const filterMonth = url.searchParams.get('month'); // "YYYY-MM"
+function stableDailyJitter(id, daySalt) {
+  let hash = 2166136261;
+  const input = `${id}:${daySalt}`;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0) / 4294967295;
+}
 
+function rankingScore(row, loveCount, commentCount, authorIsFamiliar, now, daySalt) {
+  const ageHours = Math.max(0, (now - row.created_at) / 3600000);
+  const recencyScore = 100 * (0.5 ** (ageHours / RECENCY_HALF_LIFE_HOURS));
+  const engagementVelocityDamp = Math.sqrt(ageHours / 24 + 1);
+  const engagementScore = (16 * Math.log1p(loveCount) + 24 * Math.log1p(commentCount)) / engagementVelocityDamp;
+  const relationshipScore = authorIsFamiliar ? 14 : 0;
+  const discoveryScore = (stableDailyJitter(row.id, daySalt) - 0.5) * 10;
+  return recencyScore + engagementScore + relationshipScore + discoveryScore;
+}
+
+function diversifyByAuthor(rankedRows) {
+  const remaining = rankedRows.slice();
+  const ordered = [];
+  while (remaining.length) {
+    const lastAuthor = ordered.length ? ordered[ordered.length - 1].username : null;
+    const onStreak = ordered.length >= MAX_CONSECUTIVE_SAME_AUTHOR
+      && ordered.slice(-MAX_CONSECUTIVE_SAME_AUTHOR).every((row) => row.username === lastAuthor);
+    let pickIndex = 0;
+    if (onStreak) {
+      const altIndex = remaining.findIndex((row) => row.username !== lastAuthor);
+      if (altIndex !== -1) pickIndex = altIndex;
+    }
+    ordered.push(remaining.splice(pickIndex, 1)[0]);
+  }
+  return ordered;
+}
+
+async function loadEngagementStats(env, user, ids) {
+  const placeholders = ids.map(() => '?').join(',');
+  const [{ results: loveRows }, { results: myLoveRows }, { results: commentCountRows }] = await Promise.all([
+    env.DB.prepare(`SELECT media_id, COUNT(*) AS c FROM reactions WHERE media_id IN (${placeholders}) GROUP BY media_id`).bind(...ids).all(),
+    env.DB.prepare(`SELECT media_id FROM reactions WHERE username = ? AND media_id IN (${placeholders})`).bind(user, ...ids).all(),
+    env.DB.prepare(`SELECT media_id, COUNT(*) AS c FROM comments WHERE media_id IN (${placeholders}) GROUP BY media_id`).bind(...ids).all(),
+  ]);
+  return {
+    loveCount: Object.fromEntries(loveRows.map((r) => [r.media_id, r.c])),
+    myLove: new Set(myLoveRows.map((r) => r.media_id)),
+    commentCount: Object.fromEntries(commentCountRows.map((r) => [r.media_id, r.c])),
+  };
+}
+
+function toFeedItem(row, stats) {
+  return {
+    id: row.id,
+    user: row.username,
+    kind: row.kind,
+    caption: row.caption,
+    createdAt: row.created_at,
+    loveCount: stats.loveCount[row.id] || 0,
+    loved: stats.myLove.has(row.id),
+    commentCount: stats.commentCount[row.id] || 0,
+  };
+}
+
+export async function chronologicalPage(env, user, { cursor, filterUser, filterMonth }) {
   const clauses = ["status = 'complete'"];
   const args = [];
   if (filterUser) { clauses.push('username = ?'); args.push(filterUser); }
@@ -27,32 +104,103 @@ export const onRequestGet = safe(async ({ request, env }) => {
 
   const sql = `SELECT id, username, kind, caption, created_at FROM media WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?`;
   const { results } = await env.DB.prepare(sql).bind(...args, PAGE_SIZE).all();
-  if (!results.length) return json({ items: [], nextCursor: null });
+  if (!results.length) return { items: [], nextCursor: null };
 
-  const ids = results.map((r) => r.id);
-  const placeholders = ids.map(() => '?').join(',');
+  const stats = await loadEngagementStats(env, user, results.map((r) => r.id));
+  const items = results.map((r) => toFeedItem(r, stats));
+  const nextCursor = items.length === PAGE_SIZE ? String(items[items.length - 1].id) : null;
+  return { items, nextCursor };
+}
 
-  const [{ results: loveRows }, { results: myLoveRows }, { results: commentCountRows }] = await Promise.all([
-    env.DB.prepare(`SELECT media_id, COUNT(*) AS c FROM reactions WHERE media_id IN (${placeholders}) GROUP BY media_id`).bind(...ids).all(),
-    env.DB.prepare(`SELECT media_id FROM reactions WHERE username = ? AND media_id IN (${placeholders})`).bind(user, ...ids).all(),
-    env.DB.prepare(`SELECT media_id, COUNT(*) AS c FROM comments WHERE media_id IN (${placeholders}) GROUP BY media_id`).bind(...ids).all(),
-  ]);
+export async function rankedPage(env, user, cursorRaw) {
+  const { before, pending: pendingIds, exhausted: wasExhausted } = decodeFeedCursor(cursorRaw);
+  const needed = wasExhausted ? 0 : Math.max(0, TARGET_BUFFER_SIZE - pendingIds.length);
 
-  const loveCount = Object.fromEntries(loveRows.map((r) => [r.media_id, r.c]));
-  const myLove = new Set(myLoveRows.map((r) => r.media_id));
-  const commentCount = Object.fromEntries(commentCountRows.map((r) => [r.media_id, r.c]));
+  let freshRows = [];
+  let nextBefore = before;
+  let exhausted = wasExhausted;
+  if (needed > 0) {
+    const clauses = ["status = 'complete'"];
+    const args = [];
+    if (nextBefore !== null) { clauses.push('id < ?'); args.push(nextBefore); }
+    const sql = `SELECT id, username, kind, caption, created_at FROM media WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?`;
+    const { results } = await env.DB.prepare(sql).bind(...args, needed).all();
+    freshRows = results;
+    if (freshRows.length < needed) exhausted = true;
+    if (freshRows.length) nextBefore = freshRows[freshRows.length - 1].id;
+  }
 
-  const items = results.map((r) => ({
-    id: r.id,
-    user: r.username,
-    kind: r.kind,
-    caption: r.caption,
-    createdAt: r.created_at,
-    loveCount: loveCount[r.id] || 0,
-    loved: myLove.has(r.id),
-    commentCount: commentCount[r.id] || 0,
-  }));
+  let pendingRows = [];
+  if (pendingIds.length) {
+    const placeholders = pendingIds.map(() => '?').join(',');
+    const { results } = await env.DB.prepare(
+      `SELECT id, username, kind, caption, created_at FROM media WHERE id IN (${placeholders})`,
+    ).bind(...pendingIds).all();
+    pendingRows = results;
+  }
 
-  const nextCursor = items.length === PAGE_SIZE ? items[items.length - 1].id : null;
-  return json({ items, nextCursor });
+  const candidates = [...pendingRows, ...freshRows];
+  if (!candidates.length) return { items: [], nextCursor: null };
+
+  const ids = candidates.map((r) => r.id);
+  const stats = await loadEngagementStats(env, user, ids);
+
+  const authors = [...new Set(candidates.map((r) => r.username))];
+  let familiarAuthors = new Set();
+  if (authors.length) {
+    const placeholders = authors.map(() => '?').join(',');
+    const { results } = await env.DB.prepare(
+      `SELECT DISTINCT m.username AS author FROM media m WHERE m.username IN (${placeholders}) AND (
+         EXISTS (SELECT 1 FROM reactions r WHERE r.media_id = m.id AND r.username = ?)
+         OR EXISTS (SELECT 1 FROM comments c WHERE c.media_id = m.id AND c.username = ?)
+       )`,
+    ).bind(...authors, user, user).all();
+    familiarAuthors = new Set(results.map((r) => r.author));
+  }
+
+  const now = Date.now();
+  const daySalt = new Date().toISOString().slice(0, 10);
+  const ranked = candidates
+    .map((row) => ({
+      ...row,
+      _score: rankingScore(
+        row,
+        stats.loveCount[row.id] || 0,
+        stats.commentCount[row.id] || 0,
+        familiarAuthors.has(row.username),
+        now,
+        daySalt,
+      ),
+    }))
+    .sort((a, b) => b._score - a._score);
+
+  const diversified = diversifyByAuthor(ranked);
+  const pageRows = diversified.slice(0, PAGE_SIZE);
+  const leftoverIds = diversified.slice(PAGE_SIZE, PAGE_SIZE + TARGET_BUFFER_SIZE).map((row) => row.id);
+
+  const items = pageRows.map((r) => toFeedItem(r, stats));
+  const nextCursor = (leftoverIds.length === 0 && exhausted)
+    ? null
+    : encodeFeedCursor({ b: nextBefore, p: leftoverIds, x: exhausted });
+
+  return { items, nextCursor };
+}
+
+export const onRequestGet = safe(async ({ request, env }) => {
+  const user = await getUser(request, env);
+  if (!user) return json({ error: 'sign in required' }, { status: 401 });
+
+  const limited = await enforceRateLimit(request, env, { name: 'photos', limit: 120, windowSeconds: 60 });
+  if (limited) return limited;
+
+  const url = new URL(request.url);
+  const cursor = url.searchParams.get('cursor');
+  const filterUser = url.searchParams.get('user');
+  const filterMonth = url.searchParams.get('month');
+
+  const page = (filterUser || filterMonth)
+    ? await chronologicalPage(env, user, { cursor, filterUser, filterMonth })
+    : await rankedPage(env, user, cursor);
+
+  return json(page);
 });

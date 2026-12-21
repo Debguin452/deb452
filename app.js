@@ -141,11 +141,14 @@ function enterApp() {
   subscribeToUpdates();
 }
 
+let hasMemories = false;
+
 async function loadMemories() {
   try {
     const r = await fetch('/api/memories');
     const d = r.ok ? await r.json() : { items: [] };
-    if (!d.items.length) { memoriesSection.hidden = true; return; }
+    hasMemories = !!d.items.length;
+    if (!hasMemories) { memoriesSection.hidden = true; return; }
     memoriesSection.hidden = !!filter.month;
     memoriesReel.innerHTML = d.items.map((item) => `
       <button class="memoryItem" type="button" data-id="${item.id}" data-kind="${item.kind}">
@@ -197,7 +200,7 @@ fab.addEventListener('click', () => composeDialog.showModal());
 $('#composeClose').addEventListener('click', () => composeDialog.close());
 function showAppView(view) {
   const onFeed = view === 'feed';
-  memoriesSection.hidden = !onFeed || !!filter.month;
+  memoriesSection.hidden = !onFeed || !!filter.month || !hasMemories;
   $('#feedToolbar').hidden = !onFeed;
   feed.hidden = !onFeed;
   $('#feedLoadingMore').hidden = true;
@@ -334,25 +337,39 @@ const inviteLinkField = $('#inviteLinkField');
 const inviteShareBtn = $('#inviteShare');
 let inviteLink = null;
 
+const inviteSpinner = $('#inviteSpinner');
+const inviteCopy = $('#inviteCopy');
+
 async function openInviteDialog() {
   inviteShareBtn.hidden = !navigator.share;
-  if (!inviteLink) {
-    inviteLinkField.value = 'loading…';
-    try {
-      const r = await fetch('/api/invite-link');
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { toast(d.error || 'could not get invite link'); return; }
-      inviteLink = d.link;
-    } catch {
-      toast('network error — try again');
-      return;
-    }
+  inviteDialog.showModal();
+  if (inviteLink) {
+    inviteLinkField.value = inviteLink;
+    inviteLinkField.hidden = false;
+    inviteCopy.hidden = false;
+    inviteSpinner.hidden = true;
+    return;
+  }
+  inviteLinkField.hidden = true;
+  inviteCopy.hidden = true;
+  inviteSpinner.hidden = false;
+  try {
+    const r = await fetch('/api/invite-link');
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { toast(d.error || 'could not get invite link'); inviteDialog.close(); return; }
+    inviteLink = d.link;
+  } catch {
+    toast('network error — try again');
+    inviteDialog.close();
+    return;
   }
   inviteLinkField.value = inviteLink;
-  inviteDialog.showModal();
+  inviteLinkField.hidden = false;
+  inviteCopy.hidden = false;
+  inviteSpinner.hidden = true;
 }
 
-$('#inviteCopy').addEventListener('click', async () => {
+inviteCopy.addEventListener('click', async () => {
   if (!inviteLink) return;
   try {
     if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(inviteLink);
@@ -465,7 +482,7 @@ function reloadFeed() {
 
 function setFilter(next) {
   filter = { ...filter, ...next };
-  memoriesSection.hidden = !!filter.month;
+  memoriesSection.hidden = !!filter.month || !hasMemories;
   reloadFeed();
 }
 monthPicker.addEventListener('change', () => setFilter({ month: monthPicker.value || null }));
@@ -1054,16 +1071,33 @@ async function uploadChunksParallel(mediaId, chunks, onProgress, concurrency = 5
   return hashes;
 }
 
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function uploadOneChunk(mediaId, index, bytes, hash, retries = 3) {
-  const r = await fetch('/api/upload/chunk', {
-    method: 'POST',
-    headers: { 'content-type': 'application/octet-stream', 'x-media-id': String(mediaId), 'x-chunk-index': String(index), 'x-chunk-hash': hash },
-    body: bytes,
-  }).catch(() => null);
-  if (!r || !r.ok) {
-    if (retries > 0) return uploadOneChunk(mediaId, index, bytes, hash, retries - 1);
-    throw new Error(`chunk ${index} failed after retries`);
+  let r = null;
+  let networkError = null;
+  try {
+    r = await fetch('/api/upload/chunk', {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream', 'x-media-id': String(mediaId), 'x-chunk-index': String(index), 'x-chunk-hash': hash },
+      body: bytes,
+    });
+  } catch (ex) {
+    networkError = ex;
   }
+
+  if (r && r.ok) return;
+
+  if (retries > 0) {
+    await wait(400 * (4 - retries));
+    return uploadOneChunk(mediaId, index, bytes, hash, retries - 1);
+  }
+
+  if (networkError) throw new Error(`chunk ${index}: network error — ${networkError.message || 'could not reach the server'}`);
+  const body = await r.json().catch(() => ({}));
+  throw new Error(`chunk ${index}: ${body.error || body.detail || `server returned HTTP ${r.status}`}`);
 }
 
 async function handleFile(file) {
