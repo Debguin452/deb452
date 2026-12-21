@@ -78,8 +78,6 @@ function toast(msg, ms = 2600) {
 
 async function boot() {
   mountPenguins();
-  loadPulse();
-  loadGuestbook();
   mobileBar.hidden = false;
 
   const params = new URLSearchParams(location.search);
@@ -102,6 +100,10 @@ async function boot() {
 }
 
 function showSignedOut() {
+  // Deferred until we know sign-in failed, so an already-authenticated
+  // reopen (the common case for an installed PWA) never fetches these.
+  loadPulse();
+  loadGuestbook();
   landing.hidden = false;
   app.hidden = true;
   logoutBtn.hidden = true;
@@ -192,28 +194,50 @@ async function doLogout() {
   location.reload();
 }
 
-async function shareInviteLink() {
-  try {
-    const r = await fetch('/api/invite-link');
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) { toast(d.error || 'could not get invite link'); return; }
-    if (navigator.share) {
-      await navigator.share({ title: 'join deb452', url: d.link }).catch(() => {});
+const inviteDialog = $('#inviteDialog');
+const inviteLinkField = $('#inviteLinkField');
+const inviteShareBtn = $('#inviteShare');
+let inviteLink = null;
+
+async function openInviteDialog() {
+  inviteShareBtn.hidden = !navigator.share;
+  if (!inviteLink) {
+    inviteLinkField.value = 'loading…';
+    try {
+      const r = await fetch('/api/invite-link');
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { toast(d.error || 'could not get invite link'); return; }
+      inviteLink = d.link;
+    } catch {
+      toast('network error — try again');
       return;
     }
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(d.link);
-      toast('invite link copied — send it to a friend');
-    } else {
-      window.prompt('copy this invite link:', d.link);
-    }
-  } catch {
-    toast('network error — try again');
   }
+  inviteLinkField.value = inviteLink;
+  inviteDialog.showModal();
 }
 
-$('#inviteBtn').addEventListener('click', shareInviteLink);
-$('#mobileInvite').addEventListener('click', shareInviteLink);
+$('#inviteCopy').addEventListener('click', async () => {
+  if (!inviteLink) return;
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(inviteLink);
+    else inviteLinkField.select();
+    toast('invite link copied — send it to a friend');
+  } catch {
+    inviteLinkField.select();
+  }
+});
+
+inviteShareBtn.addEventListener('click', async () => {
+  if (!inviteLink) return;
+  try { await navigator.share({ title: `join ${document.title}`, url: inviteLink }); } catch {}
+});
+
+$('#inviteClose').addEventListener('click', () => inviteDialog.close());
+inviteDialog.addEventListener('click', (e) => { if (e.target === inviteDialog) inviteDialog.close(); });
+
+$('#inviteBtn').addEventListener('click', openInviteDialog);
+$('#mobileInvite').addEventListener('click', openInviteDialog);
 
 async function loadPulse() {
   const pulse = $('#pulse');
@@ -301,7 +325,6 @@ function reloadFeed() {
   cursor = null;
   loading = false;
   feed.innerHTML = '';
-  $('#loadMoreWrap').hidden = true;
   loadMore(true);
 }
 
@@ -316,11 +339,12 @@ $('#clearFilter').addEventListener('click', () => setFilter({ user: null }));
 monthPicker.addEventListener('change', () => setFilter({ month: monthPicker.value || null }));
 
 async function loadMore(first = false) {
-  if (loading) return;
+  if (loading || (!first && !cursor)) return;
   loading = true;
   const gen = generation;
   feed.ariaBusy = 'true';
-  showSkeletons();
+  if (first) showSkeletons();
+  else $('#feedLoadingMore').hidden = false;
 
   const url = new URL('/api/photos', location.origin);
   if (cursor) url.searchParams.set('cursor', cursor);
@@ -342,6 +366,7 @@ async function loadMore(first = false) {
   loading = false;
   clearTransient();
   feed.ariaBusy = 'false';
+  $('#feedLoadingMore').hidden = true;
 
   if (failure) {
     if (failure.status === 401) { me = null; showSignedOut(); return; }
@@ -361,7 +386,6 @@ async function loadMore(first = false) {
   const startIndex = feed.querySelectorAll('.post').length;
   data.items.forEach((item, i) => renderPost(item, { index: first ? i : 0, eager: startIndex + i < 3 }));
   cursor = data.nextCursor;
-  $('#loadMoreWrap').hidden = !cursor;
 
   if (!feed.querySelector('.post')) {
     const filtered = filter.user || filter.month;
@@ -375,7 +399,13 @@ async function loadMore(first = false) {
     });
   }
 }
-$('#loadMore').addEventListener('click', () => loadMore());
+// Infinite scroll: a sentinel below the feed, observed well before it
+// actually enters view (rootMargin) so the next page is ready by the time
+// the person scrolls to it, with no visible "load more" step.
+const feedSentinelObserver = new IntersectionObserver((entries) => {
+  if (entries[0].isIntersecting && cursor && !loading) loadMore();
+}, { rootMargin: '800px 0px' });
+feedSentinelObserver.observe($('#feedSentinel'));
 
 const playObserver = new IntersectionObserver((entries) => {
   for (const e of entries) {
@@ -431,14 +461,15 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
   time.textContent = relTime(item.createdAt);
   time.dateTime = new Date(item.createdAt).toISOString();
 
-  const deleteBtn = node.querySelector('.deleteBtn');
-  if (item.user === me) {
-    deleteBtn.hidden = false;
-    deleteBtn.addEventListener('click', () => deletePost(item.id, article));
-  }
-
   const caption = node.querySelector('.caption');
-  caption.innerHTML = item.caption ? `<span class="who">${escapeHtml(item.user)}</span>${escapeHtml(item.caption)}` : '';
+  article.dataset.user = item.user;
+  renderCaption(caption, item.user, item.caption || '');
+
+  const postMenu = node.querySelector('.postMenu');
+  if (item.user === me) {
+    postMenu.hidden = false;
+    wirePostMenu(postMenu, item.id, article, caption);
+  }
 
   const loveBtn = node.querySelector('.loveBtn');
   loveBtn.setAttribute('aria-pressed', String(!!item.loved));
@@ -555,6 +586,92 @@ async function deleteComment(mediaId, li) {
   }
 }
 
+function renderCaption(captionEl, user, text) {
+  captionEl.dataset.raw = text;
+  captionEl.innerHTML = text
+    ? `<span class="who">${escapeHtml(user)}</span>${escapeHtml(text)}`
+    : me === user ? `<span class="who">${escapeHtml(user)}</span><i class="muted">add a caption…</i>` : '';
+}
+
+let openMenu = null;
+function closeOpenMenu() {
+  if (!openMenu) return;
+  openMenu.panel.hidden = true;
+  openMenu.toggle.setAttribute('aria-expanded', 'false');
+  openMenu = null;
+}
+document.addEventListener('click', (e) => {
+  if (openMenu && !openMenu.root.contains(e.target)) closeOpenMenu();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeOpenMenu(); });
+
+function wirePostMenu(root, id, article, captionEl) {
+  const toggle = root.querySelector('.menuToggle');
+  const panel = root.querySelector('.menuPanel');
+  toggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isOpen = !panel.hidden;
+    closeOpenMenu();
+    if (isOpen) return;
+    panel.hidden = false;
+    toggle.setAttribute('aria-expanded', 'true');
+    openMenu = { root, panel, toggle };
+  });
+  root.querySelector('.menuEdit').addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeOpenMenu();
+    startEditCaption(id, captionEl);
+  });
+  root.querySelector('.menuDelete').addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeOpenMenu();
+    deletePost(id, article);
+  });
+}
+
+function startEditCaption(id, captionEl) {
+  const user = captionEl.closest('.post').dataset.user;
+  const current = captionEl.dataset.raw || '';
+  captionEl.innerHTML = '';
+  const form = document.createElement('form');
+  form.className = 'captionEditForm';
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.maxLength = 280;
+  input.value = current;
+  input.placeholder = 'add a caption…';
+  const save = document.createElement('button');
+  save.type = 'submit';
+  save.className = 'primary';
+  save.textContent = 'save';
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'ghost';
+  cancel.textContent = 'cancel';
+  form.append(input, save, cancel);
+  captionEl.appendChild(form);
+  input.focus();
+  input.setSelectionRange(current.length, current.length);
+
+  cancel.addEventListener('click', () => renderCaption(captionEl, user, current));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const next = input.value.trim();
+    save.disabled = true;
+    try {
+      const r = await fetch(`/api/media/${id}`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ caption: next }),
+      });
+      if (!r.ok) throw new Error('save failed');
+      const d = await r.json();
+      renderCaption(captionEl, user, d.caption);
+    } catch {
+      toast('couldn\u2019t save caption \u2014 try again');
+      save.disabled = false;
+    }
+  });
+}
+
 async function deletePost(id, article) {
   if (!confirm('delete this post? this can\u2019t be undone.')) return;
   article.classList.add('removing');
@@ -582,72 +699,136 @@ function openViewer(item, src) {
     : `<img src="${src}" alt="">`;
   const el = viewerBody.querySelector('img, video');
   el.addEventListener('error', () => { viewer.close(); toast('couldn\u2019t load that one'); });
-  if (!isVideo) enableZoom(el);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  el.addEventListener('dragstart', (e) => e.preventDefault());
+  enableZoom(el);
   if (document.startViewTransition) document.startViewTransition(() => viewer.showModal());
   else viewer.showModal();
 }
 
-function enableZoom(img) {
+// Anchors every zoom change (wheel, pinch, double-tap) at the actual
+// pointer/tap position rather than the element's center, and clamps panning
+// so the media can never be dragged fully out of view.
+function enableZoom(el) {
+  const container = viewerBody;
   const pointers = new Map();
-  let scale = 1, startScale = 1, startDist = 0;
-  let tx = 0, ty = 0, dragStart = null;
+  let scale = 1, tx = 0, ty = 0;
+  let startScale = 1, startDist = 0;
+  let dragStart = null;
+  const MIN = 1, MAX = 5;
 
-  function apply() {
-    img.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
-    img.classList.toggle('zoomed', scale > 1.01);
+  function apply(withTransition = false) {
+    el.style.transition = withTransition ? 'transform .32s cubic-bezier(.22,1,.36,1)' : '';
+    el.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+    el.classList.toggle('zoomed', scale > 1.01);
   }
+
+  function clampPan() {
+    const maxX = Math.max(0, (el.offsetWidth * scale - el.offsetWidth) / 2);
+    const maxY = Math.max(0, (el.offsetHeight * scale - el.offsetHeight) / 2);
+    tx = Math.min(maxX, Math.max(-maxX, tx));
+    ty = Math.min(maxY, Math.max(-maxY, ty));
+  }
+
+  function zoomTo(newScale, clientX, clientY, withTransition = false) {
+    newScale = Math.min(MAX, Math.max(MIN, newScale));
+    const rect = container.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    const localX = (clientX - (centerX + tx)) / scale;
+    const localY = (clientY - (centerY + ty)) / scale;
+    tx = clientX - localX * newScale - centerX;
+    ty = clientY - localY * newScale - centerY;
+    scale = newScale;
+    clampPan();
+    apply(withTransition);
+  }
+
   function dist() {
     const [a, b] = [...pointers.values()];
     return Math.hypot(a.x - b.x, a.y - b.y);
   }
+  function midpoint() {
+    const [a, b] = [...pointers.values()];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  }
 
-  img.addEventListener('pointerdown', (e) => {
-    img.setPointerCapture(e.pointerId);
+  el.addEventListener('pointerdown', (e) => {
+    el.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.size === 2) { startDist = dist(); startScale = scale; }
-    else if (scale > 1) { dragStart = { x: e.clientX - tx, y: e.clientY - ty }; img.classList.add('panning'); }
+    if (pointers.size === 2) {
+      startDist = dist();
+      startScale = scale;
+      dragStart = null;
+    } else if (scale > 1.001) {
+      dragStart = { x: e.clientX - tx, y: e.clientY - ty };
+      el.classList.add('panning');
+    }
   });
 
-  img.addEventListener('pointermove', (e) => {
+  el.addEventListener('pointermove', (e) => {
     if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2) {
-      scale = Math.min(5, Math.max(1, startScale * (dist() / startDist)));
-      apply();
+      e.preventDefault();
+      const mid = midpoint();
+      zoomTo(startScale * (dist() / startDist), mid.x, mid.y);
     } else if (dragStart) {
-      tx = e.clientX - dragStart.x; ty = e.clientY - dragStart.y;
+      e.preventDefault();
+      tx = e.clientX - dragStart.x;
+      ty = e.clientY - dragStart.y;
+      clampPan();
       apply();
     }
   });
 
   function release(e) {
     pointers.delete(e.pointerId);
-    dragStart = null;
-    img.classList.remove('panning');
-    if (scale <= 1.01) { scale = 1; tx = 0; ty = 0; apply(); }
+    if (pointers.size === 0) {
+      dragStart = null;
+      el.classList.remove('panning');
+      if (scale <= 1.001) { scale = 1; tx = 0; ty = 0; apply(true); }
+    }
   }
-  img.addEventListener('pointerup', release);
-  img.addEventListener('pointercancel', release);
+  el.addEventListener('pointerup', release);
+  el.addEventListener('pointercancel', release);
 
-  function toggleZoom() {
-    scale = scale > 1 ? 1 : 2.5;
-    tx = 0; ty = 0;
-    img.style.transition = 'transform .35s cubic-bezier(.22,1,.36,1)';
-    apply();
-    setTimeout(() => { img.style.transition = ''; }, 380);
+  function toggleZoomAt(clientX, clientY) {
+    if (scale > 1.001) { scale = 1; tx = 0; ty = 0; apply(true); }
+    else zoomTo(2.5, clientX, clientY, true);
   }
-  img.addEventListener('dblclick', toggleZoom);
-  let lastTap = 0;
-  img.addEventListener('pointerup', (e) => {
+  el.addEventListener('dblclick', (e) => { e.preventDefault(); toggleZoomAt(e.clientX, e.clientY); });
+
+  let lastTap = 0, lastTapPos = null;
+  el.addEventListener('pointerup', (e) => {
     if (e.pointerType === 'mouse') return;
     const now = Date.now();
-    if (now - lastTap < 300) toggleZoom();
+    if (now - lastTap < 300 && lastTapPos && Math.hypot(e.clientX - lastTapPos.x, e.clientY - lastTapPos.y) < 30) {
+      toggleZoomAt(e.clientX, e.clientY);
+    }
     lastTap = now;
+    lastTapPos = { x: e.clientX, y: e.clientY };
   });
+
+  el.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    zoomTo(scale * Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
+  }, { passive: false });
 }
 
 $('#viewerClose').addEventListener('click', () => viewer.close());
 viewer.addEventListener('click', (e) => { if (e.target === viewer) viewer.close(); });
+viewer.addEventListener('close', () => { viewerBody.innerHTML = ''; });
+
+const viewerFullscreenBtn = $('#viewerFullscreen');
+if (viewerFullscreenBtn) {
+  viewerFullscreenBtn.addEventListener('click', async () => {
+    try {
+      if (!document.fullscreenElement) await viewer.requestFullscreen();
+      else await document.exitFullscreen();
+    } catch {}
+  });
+}
 viewer.addEventListener('close', () => { viewerBody.innerHTML = ''; });
 
 $('#uploadForm').addEventListener('submit', (e) => e.preventDefault());

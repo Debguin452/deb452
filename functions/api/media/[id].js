@@ -3,6 +3,30 @@ import { getUser, json } from '../_lib/auth.js';
 import { safe } from '../_lib/safe.js';
 
 const BATCH_ROWS = 6;
+const MAX_CAPTION = 280;
+
+export const onRequestPatch = safe(async ({ request, env, params }) => {
+  const user = await getUser(request, env);
+  if (!user) return json({ error: 'sign in required' }, { status: 401 });
+
+  const limited = await enforceRateLimit(request, env, { name: 'media-edit', limit: 120, windowSeconds: 3600 });
+  if (limited) return limited;
+
+  const id = Number(params.id);
+  if (!Number.isInteger(id)) return json({ error: 'bad id' }, { status: 400 });
+
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body.caption !== 'string') return json({ error: 'missing caption' }, { status: 400 });
+  const caption = body.caption.trim().slice(0, MAX_CAPTION);
+
+  const owner = await env.DB.prepare('SELECT username FROM media WHERE id = ?').bind(id).first();
+  if (!owner) return json({ error: 'post not found' }, { status: 404 });
+  if (owner.username !== user) return json({ error: 'not your post' }, { status: 403 });
+
+  await env.DB.prepare('UPDATE media SET caption = ? WHERE id = ?').bind(caption, id).run();
+
+  return json({ id, caption });
+});
 
 export const onRequestDelete = safe(async ({ request, env, params }) => {
   const user = await getUser(request, env);
