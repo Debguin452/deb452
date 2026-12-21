@@ -1,3 +1,5 @@
+import { insertChunk } from './chunks.js';
+
 const MEDIA_CREATE_SQL = `CREATE TABLE IF NOT EXISTS media (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT NOT NULL REFERENCES users(username),
@@ -161,16 +163,14 @@ async function migrateLegacyBlobMedia(db) {
       for (let offset = 0; offset < compressed.byteLength; offset += chunkSize) {
         const piece = compressed.subarray(offset, Math.min(offset + chunkSize, compressed.byteLength));
         const hash = await sha256Hex(piece);
-        await db.prepare('INSERT INTO media_chunks (media_id, idx, sha256, bytes) VALUES (?, ?, ?, ?)')
-          .bind(row.id, idx, hash, piece).run();
+        await insertChunk(db, row.id, idx, hash, piece);
         hashes.push(hash);
         idx++;
       }
       if (idx === 0) {
         // zero-byte original — still needs one empty chunk so chunk_count > 0 reads cleanly
         const hash = await sha256Hex(new Uint8Array(0));
-        await db.prepare('INSERT INTO media_chunks (media_id, idx, sha256, bytes) VALUES (?, 0, ?, ?)')
-          .bind(row.id, hash, new Uint8Array(0)).run();
+        await insertChunk(db, row.id, 0, hash, new Uint8Array(0));
         hashes.push(hash);
         idx = 1;
       }

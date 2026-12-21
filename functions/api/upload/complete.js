@@ -7,7 +7,7 @@ async function sha256HexOfText(text) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export const onRequestPost = safe(async ({ request, env, ctx }) => {
+export const onRequestPost = safe(async ({ request, env, waitUntil }) => {
   const user = await getUser(request, env);
   if (!user) return json({ error: 'sign in required' }, { status: 401 });
 
@@ -45,8 +45,8 @@ export const onRequestPost = safe(async ({ request, env, ctx }) => {
   await env.DB.prepare("UPDATE media SET status = 'complete', manifest_sha256 = ? WHERE id = ?")
     .bind(serverManifest, mediaId).run();
 
-  if (env.NTFY_TOPIC) {
-    ctx.waitUntil(
+  if (env.NTFY_TOPIC && typeof waitUntil === 'function') {
+    waitUntil(
       fetch(`https://ntfy.sh/${env.NTFY_TOPIC}`, {
         method: 'POST',
         body: `${user} just posted a ${media.kind}${media.caption ? `: "${media.caption}"` : ''}`,
