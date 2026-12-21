@@ -1,20 +1,21 @@
 # deb452
 
-A private, friends-only photo & video wall, built to feel like a simplified
-Instagram. Plain HTML + a sliver of CSS, no framework, no color besides
-`#deb452`. Everything it uses is on a free tier: **Cloudflare Pages**
+A private, friends-only photo & video wall. Plain HTML + a sliver of CSS, no
+framework, no color besides `#deb452`. Everything it uses is on a free tier: **Cloudflare Pages**
 (hosting + edge functions), **D1** (SQLite — stores the media itself, in
 chunks), **KV** (rate-limit counters), and **ntfy.sh** (public, free,
 fire-and-forget push — no account needed).
 
 ## Features
 
-- **Instagram-style feed** — single column, captions, a "love" reaction,
-  comments, loading skeletons while things fetch.
-- **Friend view** — tap any username to filter the feed to just their posts;
-  "everyone" clears it.
-- **Month jump + "on this day"** — pick a month to browse, or see a
-  Stories-style reel of posts from the same date in past years.
+- **Social feed** — single column, captions (editable/deletable by whoever
+  posted), a "love" reaction with a double-tap heart animation, comments,
+  loading skeletons while things fetch, infinite scroll.
+- **Friends** — a dedicated list of everyone on the wall; tapping a name
+  anywhere opens that person's profile: a tight photo/video grid of
+  everything they've ever posted, independent of the main feed.
+- **Month jump + "on this day"** — pick a month to browse, or see a reel of
+  posts from the same date in past years.
 - **Full-bleed, zoomable viewer** — pinch-to-zoom, drag-to-pan once zoomed,
   double-tap/double-click to jump to 2.5x. Plain Pointer Events, no library.
 - **"+" to post** — a floating button (desktop) / bottom-bar button (mobile)
@@ -57,7 +58,7 @@ wrangler pages secret put NTFY_TOPIC       # a random string, e.g. deb452-xk2p9q
 
 Then update the `ntfy-topic` `<meta>` tag in `index.html` to match `NTFY_TOPIC`.
 
-**Schema changes** are applied automatically. On the first request after a deploy, `functions/api/_lib/schema.js` creates any missing tables, adds any missing `media`/`users` columns, copies legacy `size`/`manifest_hash` values across, and normalises old status values to `ready`. Open `/api/health` while signed in to see what it did, the live column list, and a count of posts by status. `schema.sql` stays the reference for a fresh database.
+**Schema changes** are applied automatically, and cover every historical shape this schema has ever had: `functions/api/_lib/schema.js` creates any missing tables, adds any missing `media`/`users` columns, copies legacy `size`/`manifest_hash` values across, migrates the very first (pre-chunking, single-BLOB) upload format into the current chunked one, rebuilds the `media` table if an older `status` CHECK constraint is blocking `'complete'`, and normalises old status values. Open `/api/health` while signed in to see what it did, the live column list, and a count of posts by status. `schema.sql` stays the reference for a fresh database.
 
 ## Connecting GitHub
 

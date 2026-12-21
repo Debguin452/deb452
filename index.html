@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>deb452</title>
 <meta name="description" content="A private photo &amp; video wall for me and my friends.">
 <meta name="theme-color" content="#deb452">
@@ -44,7 +44,7 @@
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L18.5 9.5a1.5 1.5 0 0 0 0-2.1l-1.9-1.9a1.5 1.5 0 0 0-2.1 0L4 15v5zM13 6.5L17.5 11"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h10v10H9z"/><path d="M5 15V6a1 1 0 0 1 1-1h9"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 4v12M8 8l4-4 4 4M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></symbol>
-    <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M9 4H5a1 1 0 0 0-1 1v4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M4 15v4a1 1 0 0 0 1 1h4"/></symbol>
+    <symbol id="i-friends" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1"/><circle cx="17" cy="8" r="2.4"/><path d="M16 11.2a4.5 4.5 0 0 1 4.5 4.5v.3"/></symbol>
   </defs>
 </svg>
 
@@ -52,6 +52,7 @@
   <h1><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg><span>deb452</span></h1>
   <output id="status" aria-live="polite"></output>
   <button id="signInNav" type="button" class="ghost"><svg class="ico"><use href="#i-login"/></svg><span>sign in</span></button>
+  <button id="friendsBtn" type="button" class="ghost" hidden><svg class="ico"><use href="#i-friends"/></svg><span>friends</span></button>
   <button id="inviteBtn" type="button" class="ghost" hidden><svg class="ico"><use href="#i-user-plus"/></svg><span>invite a friend</span></button>
   <button id="logoutBtn" type="button" class="ghost" hidden><svg class="ico"><use href="#i-logout"/></svg><span>log out</span></button>
 </header>
@@ -129,10 +130,6 @@
   </section>
 
   <search id="feedToolbar">
-    <p id="filterBreadcrumb" hidden>
-      viewing <data id="filterWho"></data>
-      <button id="clearFilter" type="button" class="ghost">everyone</button>
-    </p>
     <label id="monthPickerLabel">
       <svg class="ico"><use href="#i-calendar"/></svg>
       <input id="monthPicker" type="month" aria-label="jump to a month">
@@ -144,9 +141,26 @@
   <p id="feedLoadingMore" hidden>loading more…</p>
   <div id="feedSentinel" aria-hidden="true"></div>
 
+  <section id="friendsSection" hidden aria-label="friends">
+    <h2>friends</h2>
+    <ul id="friendsList" aria-busy="true"></ul>
+  </section>
+
   <button id="fab" type="button" aria-label="add a photo or video"><svg class="ico"><use href="#i-plus"/></svg></button>
 
 </main>
+
+<dialog id="profileDialog">
+  <button id="profileClose" type="button" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
+  <header id="profileHead">
+    <data id="profileInitial"></data>
+    <h2 id="profileName"></h2>
+    <p id="profilePostCount"></p>
+  </header>
+  <div id="profileGrid" aria-busy="true"></div>
+  <p id="profileLoadingMore" hidden>loading more…</p>
+  <div id="profileSentinel" aria-hidden="true"></div>
+</dialog>
 
 <dialog id="composeDialog">
   <form id="uploadForm">
@@ -232,7 +246,6 @@
 </dialog>
 
 <dialog id="viewer">
-  <button id="viewerFullscreen" type="button" aria-label="toggle fullscreen"><svg class="ico"><use href="#i-fullscreen"/></svg></button>
   <button id="viewerClose" type="button" autofocus aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
   <div id="viewerBody"></div>
 </dialog>
@@ -240,6 +253,7 @@
 <nav id="mobileBar" hidden>
   <button id="mobileHome" type="button" aria-current="page"><svg class="ico"><use href="#i-home"/></svg><span>feed</span></button>
   <button id="mobileUpload" type="button" aria-label="new post"><svg class="ico"><use href="#i-plus"/></svg></button>
+  <button id="mobileFriends" type="button"><svg class="ico"><use href="#i-friends"/></svg><span>friends</span></button>
   <button id="mobileInvite" type="button" hidden><svg class="ico"><use href="#i-user-plus"/></svg><span>invite</span></button>
   <button id="mobileLogout" type="button"><svg class="ico"><use href="#i-logout"/></svg><span>log out</span></button>
 </nav>

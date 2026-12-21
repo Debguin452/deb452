@@ -42,12 +42,16 @@ const fab = $('#fab');
 const memoriesSection = $('#memories');
 const memoriesReel = $('#memoriesReel');
 const monthPicker = $('#monthPicker');
-const filterBreadcrumb = $('#filterBreadcrumb');
-const filterWho = $('#filterWho');
 const mobileLogout = $('#mobileLogout');
 const mobileHome = $('#mobileHome');
+const friendsBtn = $('#friendsBtn');
+const mobileFriends = $('#mobileFriends');
+const friendsSection = $('#friendsSection');
+const friendsList = $('#friendsList');
+const profileDialog = $('#profileDialog');
+const profileGrid = $('#profileGrid');
 
-let filter = { user: null, month: null };
+let filter = { month: null };
 let cursor = null;
 let me = null;
 let generation = 0;
@@ -109,6 +113,8 @@ function showSignedOut() {
   logoutBtn.hidden = true;
   inviteBtn.hidden = true;
   mobileInvite.hidden = true;
+  friendsBtn.hidden = true;
+  mobileFriends.hidden = true;
   signInNav.hidden = false;
   setLabel(mobileLogout, 'sign in');
   setIcon(mobileLogout, 'login');
@@ -124,6 +130,8 @@ function enterApp() {
   logoutBtn.hidden = false;
   inviteBtn.hidden = false;
   mobileInvite.hidden = false;
+  friendsBtn.hidden = false;
+  mobileFriends.hidden = false;
   setLabel(mobileLogout, 'log out');
   setIcon(mobileLogout, 'logout');
   setLabel(mobileHome, 'feed');
@@ -138,7 +146,7 @@ async function loadMemories() {
     const r = await fetch('/api/memories');
     const d = r.ok ? await r.json() : { items: [] };
     if (!d.items.length) { memoriesSection.hidden = true; return; }
-    memoriesSection.hidden = !!(filter.user || filter.month);
+    memoriesSection.hidden = !!filter.month;
     memoriesReel.innerHTML = d.items.map((item) => `
       <button class="memoryItem" type="button" data-id="${item.id}" data-kind="${item.kind}">
         ${item.kind === 'video' ? `<video muted preload="metadata" src="/api/media/${item.id}"></video>` : `<img loading="lazy" src="/api/media/${item.id}" alt="">`}
@@ -187,7 +195,134 @@ mobileLogout.addEventListener('click', () => (me ? doLogout() : loginDialog.show
 mobileUpload.addEventListener('click', () => (me ? composeDialog.showModal() : loginDialog.showModal()));
 fab.addEventListener('click', () => composeDialog.showModal());
 $('#composeClose').addEventListener('click', () => composeDialog.close());
-mobileHome.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+function showAppView(view) {
+  const onFeed = view === 'feed';
+  memoriesSection.hidden = !onFeed || !!filter.month;
+  $('#feedToolbar').hidden = !onFeed;
+  feed.hidden = !onFeed;
+  $('#feedLoadingMore').hidden = true;
+  $('#feedSentinel').hidden = !onFeed;
+  friendsSection.hidden = onFeed;
+  fab.hidden = !onFeed;
+  mobileHome.setAttribute('aria-current', onFeed ? 'page' : 'false');
+  mobileFriends.setAttribute('aria-current', onFeed ? 'false' : 'page');
+  if (!onFeed) loadFriends();
+  else window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+mobileHome.addEventListener('click', () => showAppView('feed'));
+mobileFriends.addEventListener('click', () => showAppView('friends'));
+friendsBtn.addEventListener('click', () => showAppView('friends'));
+
+let friendsLoaded = false;
+let friendsCache = [];
+async function loadFriends() {
+  if (friendsLoaded) return;
+  try {
+    const r = await fetch('/api/users');
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { friendsList.innerHTML = `<li class="feedState"><p>couldn\u2019t load friends \u2014 try again</p></li>`; return; }
+    friendsLoaded = true;
+    friendsCache = d.users;
+    friendsList.setAttribute('aria-busy', 'false');
+    friendsList.innerHTML = '';
+    for (const u of d.users) {
+      const li = document.createElement('li');
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'friendRow';
+      row.innerHTML = `
+        <span class="avatar">${escapeHtml(u.user.charAt(0))}</span>
+        <span class="meta"><b>${escapeHtml(u.user)}</b><span>${u.postCount} post${u.postCount === 1 ? '' : 's'}</span></span>
+        ${u.isMe ? '<span class="you">you</span>' : ''}
+      `;
+      row.addEventListener('click', () => openProfile(u.user));
+      li.appendChild(row);
+      friendsList.appendChild(li);
+    }
+  } catch {
+    friendsList.innerHTML = `<li class="feedState"><p>network error \u2014 try again</p></li>`;
+  }
+}
+
+// --- friend profile: full media grid for one user, independent of the
+// main feed's ranking/cursor state, reusing the same /api/photos?user=
+// endpoint the old feed-filter used to call directly.
+let profileState = null;
+const profileSentinelObserver = new IntersectionObserver((entries) => {
+  if (entries[0].isIntersecting && profileState && profileState.cursor && !profileState.loading) loadProfilePage();
+}, { rootMargin: '600px 0px' });
+profileSentinelObserver.observe($('#profileSentinel'));
+
+function openProfile(user) {
+  profileDialog.showModal();
+  $('#profileInitial').textContent = user.charAt(0);
+  $('#profileName').textContent = user;
+  $('#profilePostCount').textContent = '';
+  profileGrid.innerHTML = '';
+  profileGrid.setAttribute('aria-busy', 'true');
+  const cached = friendsCache.find((u) => u.user === user);
+  $('#profilePostCount').textContent = cached ? `${cached.postCount} post${cached.postCount === 1 ? '' : 's'}` : '';
+  profileState = { user, cursor: null, loading: false, gen: (profileState?.gen || 0) + 1 };
+  loadProfilePage(true);
+}
+
+async function loadProfilePage(first = false) {
+  const state = profileState;
+  if (!state || state.loading) return;
+  state.loading = true;
+  const gen = state.gen;
+  if (!first) $('#profileLoadingMore').hidden = false;
+
+  const url = new URL('/api/photos', location.origin);
+  url.searchParams.set('user', state.user);
+  if (state.cursor) url.searchParams.set('cursor', state.cursor);
+
+  let data = null;
+  try {
+    const r = await fetch(url);
+    if (r.ok) data = await r.json();
+  } catch {}
+
+  if (!profileState || profileState.gen !== gen) return;
+  state.loading = false;
+  $('#profileLoadingMore').hidden = true;
+  profileGrid.setAttribute('aria-busy', 'false');
+
+  if (!data) {
+    if (first) profileGrid.innerHTML = '<p class="feedState"><p>couldn\u2019t load this profile \u2014 try again</p></p>';
+    return;
+  }
+
+  for (const item of data.items) {
+    const thumb = document.createElement('button');
+    thumb.type = 'button';
+    thumb.className = 'profileThumb';
+    const src = `/api/media/${item.id}`;
+    const stats = `
+      <span class="thumbStats">
+        <span><svg class="ico"><use href="#i-heart"/></svg>${item.loveCount}</span>
+        <span><svg class="ico"><use href="#i-comment"/></svg>${item.commentCount}</span>
+      </span>`;
+    if (item.kind === 'video') {
+      thumb.innerHTML = `<video src="${src}#t=0.1" muted playsinline preload="metadata"></video><span class="playBadge"><svg class="ico"><use href="#i-play"/></svg></span>${stats}`;
+    } else {
+      thumb.innerHTML = `<img src="${src}" alt="${escapeHtml(item.caption || '')}" loading="lazy">${stats}`;
+    }
+    const el = thumb.querySelector('img, video');
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('dragstart', (e) => e.preventDefault());
+    thumb.addEventListener('click', () => openViewer(item, src));
+    profileGrid.appendChild(thumb);
+  }
+  state.cursor = data.nextCursor;
+  if (first && !data.items.length) {
+    profileGrid.innerHTML = '<p class="feedState"><p>nothing posted yet.</p></p>';
+  }
+}
+
+$('#profileClose').addEventListener('click', () => profileDialog.close());
+profileDialog.addEventListener('close', () => { profileGrid.innerHTML = ''; profileState = null; });
 
 async function doLogout() {
   await fetch('/api/auth/logout', { method: 'POST' });
@@ -330,12 +465,9 @@ function reloadFeed() {
 
 function setFilter(next) {
   filter = { ...filter, ...next };
-  filterBreadcrumb.hidden = !filter.user;
-  if (filter.user) filterWho.textContent = filter.user;
-  memoriesSection.hidden = !!(filter.user || filter.month);
+  memoriesSection.hidden = !!filter.month;
   reloadFeed();
 }
-$('#clearFilter').addEventListener('click', () => setFilter({ user: null }));
 monthPicker.addEventListener('change', () => setFilter({ month: monthPicker.value || null }));
 
 async function loadMore(first = false) {
@@ -348,7 +480,6 @@ async function loadMore(first = false) {
 
   const url = new URL('/api/photos', location.origin);
   if (cursor) url.searchParams.set('cursor', cursor);
-  if (filter.user) url.searchParams.set('user', filter.user);
   if (filter.month) url.searchParams.set('month', filter.month);
 
   let data = null;
@@ -388,13 +519,13 @@ async function loadMore(first = false) {
   cursor = data.nextCursor;
 
   if (!feed.querySelector('.post')) {
-    const filtered = filter.user || filter.month;
+    const filtered = !!filter.month;
     feedState({
       mood: '',
       title: filtered ? 'nothing in this view' : 'nothing here yet',
-      text: filtered ? 'try another friend or month.' : 'be the first to add something. the penguin is waiting.',
+      text: filtered ? 'try another month.' : 'be the first to add something. the penguin is waiting.',
       actions: filtered
-        ? [{ label: 'show everyone', icon: 'home', primary: true, onClick: () => { monthPicker.value = ''; setFilter({ user: null, month: null }); } }]
+        ? [{ label: 'show everyone', icon: 'home', primary: true, onClick: () => { monthPicker.value = ''; setFilter({ month: null }); } }]
         : [{ label: 'add a photo', icon: 'plus', primary: true, onClick: () => composeDialog.showModal() }],
     });
   }
@@ -420,6 +551,8 @@ function wireMedia(media, el, src, kind, eager) {
   const fail = () => { media.classList.remove('loading', 'loaded'); media.classList.add('broken'); };
   el.addEventListener(kind === 'video' ? 'loadeddata' : 'load', done);
   el.addEventListener('error', fail);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  el.addEventListener('dragstart', (e) => e.preventDefault());
   if (kind !== 'video' && !eager) el.loading = 'lazy';
   el.src = src;
   if (kind === 'video') playObserver.observe(el);
@@ -456,7 +589,7 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
   const who = node.querySelector('.who');
   who.textContent = item.user;
   who.dataset.initial = item.user.charAt(0);
-  who.addEventListener('click', () => setFilter({ user: item.user }));
+  who.addEventListener('click', () => openProfile(item.user));
   const time = node.querySelector('.when');
   time.textContent = relTime(item.createdAt);
   time.dateTime = new Date(item.createdAt).toISOString();
@@ -481,10 +614,17 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
   node.querySelector('.commentToggle').addEventListener('click', () => toggleComments(item.id, commentSection));
   node.querySelector('.commentForm').addEventListener('submit', (e) => submitComment(e, item.id, commentSection));
 
+  let tapTimer = null;
   media.addEventListener('click', () => {
     if (media.classList.contains('broken')) { media._retry(); return; }
     if (media.classList.contains('loading')) return;
-    openViewer(item, src);
+    if (tapTimer) {
+      clearTimeout(tapTimer);
+      tapTimer = null;
+      loveOnDoubleTap(item.id, loveBtn, media);
+      return;
+    }
+    tapTimer = setTimeout(() => { tapTimer = null; openViewer(item, src); }, 280);
   });
 
   if (prepend) feed.prepend(node); else feed.appendChild(node);
@@ -524,6 +664,19 @@ async function toggleLove(id, btn) {
   } finally {
     btn.disabled = false;
   }
+}
+
+function loveOnDoubleTap(id, btn, media) {
+  burstHeart(media);
+  if (btn.getAttribute('aria-pressed') !== 'true') toggleLove(id, btn);
+}
+
+function burstHeart(media) {
+  const heart = document.createElement('div');
+  heart.className = 'heartBurst';
+  heart.innerHTML = '<svg class="ico" viewBox="0 0 24 24"><use href="#i-heart"/></svg>';
+  media.appendChild(heart);
+  heart.addEventListener('animationend', () => heart.remove());
 }
 
 function commentLi(id, c) {
@@ -819,16 +972,6 @@ function enableZoom(el) {
 $('#viewerClose').addEventListener('click', () => viewer.close());
 viewer.addEventListener('click', (e) => { if (e.target === viewer) viewer.close(); });
 viewer.addEventListener('close', () => { viewerBody.innerHTML = ''; });
-
-const viewerFullscreenBtn = $('#viewerFullscreen');
-if (viewerFullscreenBtn) {
-  viewerFullscreenBtn.addEventListener('click', async () => {
-    try {
-      if (!document.fullscreenElement) await viewer.requestFullscreen();
-      else await document.exitFullscreen();
-    } catch {}
-  });
-}
 viewer.addEventListener('close', () => { viewerBody.innerHTML = ''; });
 
 $('#uploadForm').addEventListener('submit', (e) => e.preventDefault());
