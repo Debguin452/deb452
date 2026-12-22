@@ -36,10 +36,15 @@ CREATE TABLE IF NOT EXISTS media (
   chunk_count     INTEGER NOT NULL,
   manifest_sha256 TEXT,                   -- hash of the ordered per-chunk hashes; set on complete
   status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'complete', 'failed')),
-  created_at      INTEGER NOT NULL
+  created_at      INTEGER NOT NULL,
+  -- NULL for a real post; set to the id of the post it previews when this
+  -- row is a client-generated thumbnail (a small WebP/JPEG, uploaded through
+  -- this same table and the same chunked pipeline as anything else).
+  thumbnail_of    INTEGER REFERENCES media(id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_media_ready_id ON media (id DESC);
+CREATE INDEX IF NOT EXISTS idx_media_thumbnail_of ON media (thumbnail_of);
 CREATE INDEX IF NOT EXISTS idx_media_user ON media (username);
 
 -- Compressed (gzip) pieces of one media item's bytes, in order. Concatenating

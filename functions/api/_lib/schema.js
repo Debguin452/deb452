@@ -11,7 +11,13 @@ const MEDIA_CREATE_SQL = `CREATE TABLE IF NOT EXISTS media (
     chunk_count INTEGER NOT NULL,
     manifest_sha256 TEXT,
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'complete', 'failed')),
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    -- NULL for a real post; set to the id of the post it's a small preview
+    -- of when this row is a client-generated thumbnail. Reuses the exact
+    -- same chunked-upload storage as any other media — a thumbnail is just
+    -- a tiny image with this one extra pointer, nothing new to store or
+    -- serve it. See functions/api/photos.js for how the feed looks this up.
+    thumbnail_of INTEGER REFERENCES media(id)
   )`;
 
 const CREATE = [
@@ -69,6 +75,7 @@ const MEDIA_COLUMNS = {
   manifest_sha256: 'TEXT',
   status: "TEXT NOT NULL DEFAULT 'complete'",
   created_at: 'INTEGER NOT NULL DEFAULT 0',
+  thumbnail_of: 'INTEGER',
 };
 
 const LEGACY_STATUS_VALUES = ['ready', 'completed', 'done', 'uploaded'];
@@ -248,6 +255,13 @@ async function heal(db) {
       added.add(name);
     });
   }
+
+  // thumbnail_of only reliably exists on every install by this point (either
+  // from the fresh CREATE TABLE above, or just added by the loop above it),
+  // so the index has to be created here rather than alongside the other
+  // CREATE INDEX statements at the top — those run before this ALTER, and
+  // would fail with "no such column" against any install still missing it.
+  await step('index media.thumbnail_of', () => db.prepare('CREATE INDEX IF NOT EXISTS idx_media_thumbnail_of ON media (thumbnail_of)').run());
 
   const commentCols = await columnsOf(db, 'comments').catch(() => new Set());
   if (commentCols.has('body') && !commentCols.has('text')) {

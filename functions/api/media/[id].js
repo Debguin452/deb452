@@ -42,11 +42,17 @@ export const onRequestDelete = safe(async ({ request, env, params }) => {
   if (!owner) return json({ error: 'post not found' }, { status: 404 });
   if (owner.username !== user) return json({ error: 'not your post' }, { status: 403 });
 
+  // A post's thumbnail (if it has one) is its own media row — orphaned
+  // otherwise, since nothing else ever points at or cleans it up.
+  const thumb = await env.DB.prepare('SELECT id FROM media WHERE thumbnail_of = ?').bind(id).first();
+  const ids = thumb ? [id, thumb.id] : [id];
+  const idPlaceholders = ids.map(() => '?').join(',');
+
   await env.DB.batch([
-    env.DB.prepare('DELETE FROM media_chunks WHERE media_id = ?').bind(id),
+    env.DB.prepare(`DELETE FROM media_chunks WHERE media_id IN (${idPlaceholders})`).bind(...ids),
     env.DB.prepare('DELETE FROM reactions WHERE media_id = ?').bind(id),
     env.DB.prepare('DELETE FROM comments WHERE media_id = ?').bind(id),
-    env.DB.prepare('DELETE FROM media WHERE id = ?').bind(id),
+    env.DB.prepare(`DELETE FROM media WHERE id IN (${idPlaceholders})`).bind(...ids),
   ]);
 
   return json({ deleted: id });

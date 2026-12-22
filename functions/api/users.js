@@ -19,7 +19,7 @@ export const onRequestGet = safe(async ({ request, env }) => {
            COUNT(m.id) AS post_count,
            MAX(m.created_at) AS last_post_at
     FROM users u
-    LEFT JOIN media m ON m.username = u.username AND m.status = 'complete'
+    LEFT JOIN media m ON m.username = u.username AND m.status = 'complete' AND m.thumbnail_of IS NULL
     GROUP BY u.username
     ORDER BY COALESCE(MAX(m.created_at), u.created_at) DESC
   `).all();

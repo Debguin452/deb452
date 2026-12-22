@@ -150,11 +150,17 @@ async function loadMemories() {
     hasMemories = !!d.items.length;
     if (!hasMemories) { memoriesSection.hidden = true; return; }
     memoriesSection.hidden = !!filter.month;
-    memoriesReel.innerHTML = d.items.map((item) => `
+    memoriesReel.innerHTML = d.items.map((item) => {
+      const previewSrc = item.thumbId ? `/api/media/${item.thumbId}` : `/api/media/${item.id}`;
+      const face = item.kind === 'video' && !item.thumbId
+        ? `<video muted preload="metadata" src="/api/media/${item.id}"></video>`
+        : `<img loading="lazy" src="${previewSrc}" alt="">`;
+      return `
       <button class="memoryItem" type="button" data-id="${item.id}" data-kind="${item.kind}">
-        ${item.kind === 'video' ? `<video muted preload="metadata" src="/api/media/${item.id}"></video>` : `<img loading="lazy" src="/api/media/${item.id}" alt="">`}
+        ${face}
         <span>${item.yearsAgo}y ago</span>
-      </button>`).join('');
+      </button>`;
+    }).join('');
     memoriesReel.querySelectorAll('.memoryItem').forEach((btn, i) => {
       btn.addEventListener('click', () => openViewer(d.items[i], `/api/media/${d.items[i].id}`));
       btn.querySelector('img, video')?.addEventListener('error', () => btn.remove());
@@ -302,15 +308,22 @@ async function loadProfilePage(first = false) {
     thumb.type = 'button';
     thumb.className = 'profileThumb';
     const src = `/api/media/${item.id}`;
+    const previewSrc = item.thumbId ? `/api/media/${item.thumbId}` : null;
     const stats = `
       <span class="thumbStats">
         <span><svg class="ico"><use href="#i-heart"/></svg>${item.loveCount}</span>
         <span><svg class="ico"><use href="#i-comment"/></svg>${item.commentCount}</span>
       </span>`;
     if (item.kind === 'video') {
-      thumb.innerHTML = `<video src="${src}#t=0.1" muted playsinline preload="metadata"></video><span class="playBadge"><svg class="ico"><use href="#i-play"/></svg></span>${stats}`;
+      // With a generated poster, a plain <img> shows the preview with no
+      // video decode at all; without one (older posts), fall back to the
+      // browser's own frame-at-timestamp trick on the full video.
+      const videoThumb = previewSrc
+        ? `<img src="${previewSrc}" alt="" loading="lazy">`
+        : `<video src="${src}#t=0.1" muted playsinline preload="metadata"></video>`;
+      thumb.innerHTML = `${videoThumb}<span class="playBadge"><svg class="ico"><use href="#i-play"/></svg></span>${stats}`;
     } else {
-      thumb.innerHTML = `<img src="${src}" alt="${escapeHtml(item.caption || '')}" loading="lazy">${stats}`;
+      thumb.innerHTML = `<img src="${previewSrc || src}" alt="${escapeHtml(item.caption || '')}" loading="lazy">${stats}`;
     }
     const el = thumb.querySelector('img, video');
     el.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -591,16 +604,21 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
   const media = node.querySelector('.postMedia');
   const img = node.querySelector('img');
   const video = node.querySelector('video');
+  // The feed shows the small, fast-loading preview when one exists (newer
+  // posts — see uploadThumbnailInBackground); opening a post always loads
+  // the real, full-quality original, never the preview.
   const src = `/api/media/${item.id}`;
+  const previewSrc = item.thumbId ? `/api/media/${item.thumbId}` : src;
   if (item.kind === 'video') {
     video.hidden = false;
     img.remove();
     node.querySelector('.playBadge').hidden = false;
+    if (item.thumbId) video.poster = previewSrc;
     wireMedia(media, video, src, 'video', eager);
   } else {
     video.remove();
     img.alt = item.caption || `photo from ${item.user}`;
-    wireMedia(media, img, src, 'image', eager);
+    wireMedia(media, img, previewSrc, 'image', eager);
   }
 
   const who = node.querySelector('.who');
@@ -1052,6 +1070,119 @@ async function losslessChunks(file) {
   return chunks;
 }
 
+// Responsive images, the free way: Cloudflare Workers' CPU-time cap on the
+// free plan is far too small to transcode a multi-MB photo server-side, and
+// real server-side resizing (Cloudflare Images) is a paid add-on. So the one
+// genuinely free place to do this work is the uploader's own browser, which
+// has no such cap — generate a small preview here, upload it as an ordinary
+// (tiny) post through the exact same chunked pipeline as the original, and
+// let the feed load that instead of the full file. The original is never
+// touched or re-encoded — this is purely an extra, smaller copy for feeds
+// and grids; opening a post always shows the real, lossless original.
+const THUMB_MAX_DIM = 640;
+
+function scaledCanvas(source, srcW, srcH) {
+  const scale = Math.min(1, THUMB_MAX_DIM / Math.max(srcW, srcH));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(srcW * scale));
+  canvas.height = Math.max(1, Math.round(srcH * scale));
+  canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+function canvasToBlob(canvas, type, quality) {
+  return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+}
+
+async function encodeThumb(canvas) {
+  // WebP first (small, broadly supported); JPEG fallback for anything that
+  // can't encode WebP via canvas (toBlob resolves null, never throws, on an
+  // unsupported type).
+  return (await canvasToBlob(canvas, 'image/webp', 0.60)) || (await canvasToBlob(canvas, 'image/jpeg', 0.60));
+}
+
+async function videoPosterCanvas(file) {
+  const url = URL.createObjectURL(file);
+  const video = document.createElement('video');
+  try {
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.src = url;
+    await new Promise((resolve, reject) => {
+      video.addEventListener('loadeddata', resolve, { once: true });
+      video.addEventListener('error', () => reject(new Error('video decode failed')), { once: true });
+    });
+    video.currentTime = Math.min(1, (video.duration || 0) * 0.1);
+    await new Promise((resolve, reject) => {
+      video.addEventListener('seeked', resolve, { once: true });
+      video.addEventListener('error', () => reject(new Error('video seek failed')), { once: true });
+    });
+    return scaledCanvas(video, video.videoWidth, video.videoHeight);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// Best-effort only: a thumbnail is a loading-speed nicety, never a
+// requirement, so any failure here (an old browser, an odd codec) just
+// means this post falls back to its full image — exactly like every post
+// made before this feature existed.
+async function generateThumbnail(file, kind) {
+  try {
+    if (kind === 'video') {
+      return await encodeThumb(await videoPosterCanvas(file));
+    }
+    const bitmap = await createImageBitmap(file);
+    try {
+      return await encodeThumb(scaledCanvas(bitmap, bitmap.width, bitmap.height));
+    } finally {
+      bitmap.close?.();
+    }
+  } catch {
+    return null;
+  }
+}
+
+async function uploadMedia({ kind, mime, caption = '', chunks, thumbnailOf = null, onProgress }) {
+  const compressedSize = chunks.reduce((n, c) => n + c.length, 0);
+  const initRes = await fetch('/api/upload/init', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ kind, mime, originalSize: compressedSize, caption, thumbnailOf }),
+  });
+  if (!initRes.ok) {
+    const b = await initRes.json().catch(() => ({}));
+    throw new Error(b.detail || b.error || 'could not start upload');
+  }
+  const { mediaId } = await initRes.json();
+
+  const hashes = await uploadChunksParallel(mediaId, chunks, onProgress || (() => {}));
+
+  const manifestSha256 = await sha256Hex(new TextEncoder().encode(hashes.join(',')));
+  const completeRes = await fetch('/api/upload/complete', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ mediaId, manifestSha256 }),
+  });
+  if (!completeRes.ok) {
+    const b = await completeRes.json().catch(() => ({}));
+    throw new Error(b.detail || b.error || 'could not finish upload');
+  }
+  return mediaId;
+}
+
+async function uploadThumbnailInBackground(file, kind, mediaId) {
+  try {
+    const blob = await generateThumbnail(file, kind);
+    if (!blob) return;
+    const chunks = await losslessChunks(blob);
+    await uploadMedia({ kind: 'image', mime: blob.type, chunks, thumbnailOf: mediaId });
+  } catch {
+    // never surface this — the post itself already succeeded
+  }
+}
+
 async function uploadChunksParallel(mediaId, chunks, onProgress, concurrency = 5) {
   let next = 0, completed = 0;
   const hashes = new Array(chunks.length);
@@ -1113,6 +1244,7 @@ async function handleFile(file) {
 
   try {
     const kind = file.type.startsWith('video/') ? 'video' : 'image';
+    const mime = file.type || (kind === 'video' ? 'video/mp4' : 'image/jpeg');
 
     // Compress FIRST, then tell the server the real (post-gzip) byte count.
     // The server works out how many 1.5MB chunks to expect from whatever
@@ -1126,37 +1258,15 @@ async function handleFile(file) {
     // keeps the two counts identical by construction.
     stage.textContent = 'packing it lossless\u2026';
     const chunks = await losslessChunks(file);
-    const compressedSize = chunks.reduce((n, c) => n + c.length, 0);
-
-    stage.textContent = 'warming up the penguin\u2026';
-    const initRes = await fetch('/api/upload/init', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind, mime: file.type || (kind === 'video' ? 'video/mp4' : 'image/jpeg'), originalSize: compressedSize, caption }),
-    });
-    if (!initRes.ok) {
-      const b = await initRes.json().catch(() => ({}));
-      throw new Error(b.detail || b.error || 'could not start upload');
-    }
-    const { mediaId } = await initRes.json();
 
     stage.textContent = `sending 0/${chunks.length} pieces\u2026`;
-    const hashes = await uploadChunksParallel(mediaId, chunks, (done, total) => {
-      bar.value = Math.round((done / total) * 100);
-      stage.textContent = `sending ${done}/${total} pieces\u2026`;
+    const mediaId = await uploadMedia({
+      kind, mime, caption, chunks,
+      onProgress: (done, total) => {
+        bar.value = Math.round((done / total) * 100);
+        stage.textContent = `sending ${done}/${total} pieces\u2026`;
+      },
     });
-
-    stage.textContent = 'checking every byte\u2026';
-    const manifestSha256 = await sha256Hex(new TextEncoder().encode(hashes.join(',')));
-    const completeRes = await fetch('/api/upload/complete', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ mediaId, manifestSha256 }),
-    });
-    if (!completeRes.ok) {
-      const b = await completeRes.json().catch(() => ({}));
-      throw new Error(b.detail || b.error || 'could not finish upload');
-    }
 
     clearTransient();
     renderPost({ id: mediaId, user: me, kind, caption, createdAt: Date.now(), loveCount: 0, loved: false, commentCount: 0 }, { prepend: true, eager: true });
@@ -1164,6 +1274,11 @@ async function handleFile(file) {
     composeDialog.close();
     window.scrollTo({ top: 0, behavior: 'smooth' });
     toast('posted. the penguin approves.');
+
+    // Fire-and-forget: a small preview other people's feeds can load instead
+    // of the full original. Never blocks or can fail the post itself — see
+    // uploadThumbnailInBackground()'s own try/catch.
+    uploadThumbnailInBackground(file, kind, mediaId);
   } catch (ex) {
     err.textContent = ex.message || 'upload failed.';
   } finally {

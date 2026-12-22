@@ -79,6 +79,13 @@ async function loadEngagementStats(env, user, ids) {
   };
 }
 
+// A thumbnail is just another row in this same table (see schema.js), linked
+// back via thumbnail_of — so it must never show up as a post in its own
+// right (the NULL filter below), and every real post's query needs this one
+// extra correlated subquery to find its thumbnail, if it has one yet.
+const FEED_COLUMNS = `id, username, kind, caption, created_at,
+  (SELECT t.id FROM media t WHERE t.thumbnail_of = media.id AND t.status = 'complete' LIMIT 1) AS thumb_id`;
+
 function toFeedItem(row, stats) {
   return {
     id: row.id,
@@ -86,6 +93,7 @@ function toFeedItem(row, stats) {
     kind: row.kind,
     caption: row.caption,
     createdAt: row.created_at,
+    thumbId: row.thumb_id || null,
     loveCount: stats.loveCount[row.id] || 0,
     loved: stats.myLove.has(row.id),
     commentCount: stats.commentCount[row.id] || 0,
@@ -93,7 +101,7 @@ function toFeedItem(row, stats) {
 }
 
 export async function chronologicalPage(env, user, { cursor, filterUser, filterMonth }) {
-  const clauses = ["status = 'complete'"];
+  const clauses = ["status = 'complete'", 'thumbnail_of IS NULL'];
   const args = [];
   if (filterUser) { clauses.push('username = ?'); args.push(filterUser); }
   if (filterMonth && /^\d{4}-\d{2}$/.test(filterMonth)) {
@@ -102,7 +110,7 @@ export async function chronologicalPage(env, user, { cursor, filterUser, filterM
   }
   if (cursor) { clauses.push('id < ?'); args.push(Number(cursor)); }
 
-  const sql = `SELECT id, username, kind, caption, created_at FROM media WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?`;
+  const sql = `SELECT ${FEED_COLUMNS} FROM media WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?`;
   const { results } = await env.DB.prepare(sql).bind(...args, PAGE_SIZE).all();
   if (!results.length) return { items: [], nextCursor: null };
 
@@ -120,10 +128,10 @@ export async function rankedPage(env, user, cursorRaw) {
   let nextBefore = before;
   let exhausted = wasExhausted;
   if (needed > 0) {
-    const clauses = ["status = 'complete'"];
+    const clauses = ["status = 'complete'", 'thumbnail_of IS NULL'];
     const args = [];
     if (nextBefore !== null) { clauses.push('id < ?'); args.push(nextBefore); }
-    const sql = `SELECT id, username, kind, caption, created_at FROM media WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?`;
+    const sql = `SELECT ${FEED_COLUMNS} FROM media WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?`;
     const { results } = await env.DB.prepare(sql).bind(...args, needed).all();
     freshRows = results;
     if (freshRows.length < needed) exhausted = true;
@@ -134,7 +142,7 @@ export async function rankedPage(env, user, cursorRaw) {
   if (pendingIds.length) {
     const placeholders = pendingIds.map(() => '?').join(',');
     const { results } = await env.DB.prepare(
-      `SELECT id, username, kind, caption, created_at FROM media WHERE id IN (${placeholders})`,
+      `SELECT ${FEED_COLUMNS} FROM media WHERE id IN (${placeholders})`,
     ).bind(...pendingIds).all();
     pendingRows = results;
   }
