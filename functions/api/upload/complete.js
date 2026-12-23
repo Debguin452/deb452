@@ -1,6 +1,7 @@
 import { enforceRateLimit } from '../_lib/ratelimit.js';
 import { getUser, json } from '../_lib/auth.js';
 import { safe } from '../_lib/safe.js';
+import { notifyUsers, otherMembersWithSubscriptions, runInBackground } from '../_lib/push.js';
 
 async function sha256HexOfText(text) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -45,15 +46,17 @@ export const onRequestPost = safe(async ({ request, env, waitUntil }) => {
   await env.DB.prepare("UPDATE media SET status = 'complete', manifest_sha256 = ? WHERE id = ?")
     .bind(serverManifest, mediaId).run();
 
-  if (env.NTFY_TOPIC && typeof waitUntil === 'function') {
-    waitUntil(
-      fetch(`https://ntfy.sh/${env.NTFY_TOPIC}`, {
-        method: 'POST',
-        body: `${user} just posted a ${media.kind}${media.caption ? `: "${media.caption}"` : ''}`,
-        headers: { Title: 'deb452', Tags: 'camera_flash' },
-      }).catch(() => {})
-    );
-  }
+  runInBackground(waitUntil, (async () => {
+    const targets = await otherMembersWithSubscriptions(env.DB, media.username);
+    await notifyUsers(env, targets, {
+      title: `${media.username} shared a ${media.kind === 'video' ? 'video' : 'photo'}`,
+      body: media.caption || 'Tap to take a look',
+      tag: `post-${mediaId}`,
+      url: `/#/p/${mediaId}`,
+      mediaId,
+      type: 'post',
+    }, { pref: 'posts', topic: `post-${mediaId}` });
+  })());
 
   return json({ ok: true, id: mediaId });
 });

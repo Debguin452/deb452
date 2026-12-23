@@ -1,23 +1,8 @@
+import { pip } from './js/mascot.js';
+import { pushSupport, pushState, enablePush, disablePush, savePrefs, sendTest, listenToServiceWorker } from './js/push.js';
+
 const $ = (sel, root = document) => root.querySelector(sel);
 const CHUNK_SIZE = 1_500_000;
-
-const PENGUIN = `<svg class="penguin" viewBox="0 0 80 90" aria-hidden="true">
-  <ellipse class="pg-shadow" cx="40" cy="85" rx="20" ry="3.5"/>
-  <g class="pg-body">
-    <path class="pg-wing l" d="M19 44C8 54 8 68 14 74C22 70 25 58 24 46Z"/>
-    <path class="pg-wing r" d="M61 44C72 54 72 68 66 74C58 70 55 58 56 46Z"/>
-    <path class="pg-foot" d="M26 79Q21 85 28 86.5Q36 86.5 38 80Z"/>
-    <path class="pg-foot" d="M54 79Q59 85 52 86.5Q44 86.5 42 80Z"/>
-    <ellipse class="pg-torso" cx="40" cy="48" rx="22" ry="32"/>
-    <ellipse class="pg-belly" cx="40" cy="56" rx="14" ry="21"/>
-    <circle class="pg-eye" cx="31" cy="31" r="5.2"/>
-    <circle class="pg-eye" cx="49" cy="31" r="5.2"/>
-    <circle class="pg-pupil" cx="32" cy="32" r="2.3"/>
-    <circle class="pg-pupil" cx="50" cy="32" r="2.3"/>
-    <g class="pg-lids"><circle class="pg-lid" cx="31" cy="31" r="5.5"/><circle class="pg-lid" cx="49" cy="31" r="5.5"/></g>
-    <path class="pg-beak" d="M34 38.5Q40 35 46 38.5L40 47Z"/>
-  </g>
-</svg>`;
 
 const icon = (name, cls = '') => `<svg class="ico ${cls}"><use href="#i-${name}"/></svg>`;
 
@@ -57,10 +42,20 @@ let me = null;
 let generation = 0;
 let loading = false;
 
+const SHARE_ORIGIN = location.hostname.endsWith('.pages.dev') ? 'https://ourphoto.pages.dev' : location.origin;
+
 function mountPenguins(root = document) {
-  root.querySelectorAll('[data-penguin]').forEach((el) => {
-    if (!el.firstElementChild) el.innerHTML = PENGUIN;
+  root.querySelectorAll('[data-pip]').forEach((el) => {
+    if (el.dataset.pipDone !== el.dataset.pip) {
+      el.innerHTML = pip(el.dataset.pip);
+      el.dataset.pipDone = el.dataset.pip;
+    }
   });
+}
+
+function setPip(el, expression) {
+  el.dataset.pip = expression;
+  mountPenguins(el.parentElement || document);
 }
 
 function setLabel(btn, text) {
@@ -72,9 +67,16 @@ function setIcon(btn, name) {
   btn.querySelector('use')?.setAttribute('href', `#i-${name}`);
 }
 
-function toast(msg, ms = 2600) {
+function toast(msg, ms = 2600, expression = null) {
   status.textContent = msg;
-  toastEl.textContent = msg;
+  toastEl.replaceChildren();
+  if (expression) {
+    const face = document.createElement('span');
+    face.className = 'toastPip';
+    face.innerHTML = pip(expression);
+    toastEl.append(face);
+  }
+  toastEl.append(document.createTextNode(msg));
   toastEl.classList.add('show');
   clearTimeout(toast._t);
   toast._t = setTimeout(() => toastEl.classList.remove('show'), ms);
@@ -138,7 +140,8 @@ function enterApp() {
   toast(`hey ${me}, welcome back`);
   loadMore(true);
   loadMemories();
-  subscribeToUpdates();
+  initNotifications();
+  handleDeepLink();
 }
 
 let hasMemories = false;
@@ -150,17 +153,11 @@ async function loadMemories() {
     hasMemories = !!d.items.length;
     if (!hasMemories) { memoriesSection.hidden = true; return; }
     memoriesSection.hidden = !!filter.month;
-    memoriesReel.innerHTML = d.items.map((item) => {
-      const previewSrc = item.thumbId ? `/api/media/${item.thumbId}` : `/api/media/${item.id}`;
-      const face = item.kind === 'video' && !item.thumbId
-        ? `<video muted preload="metadata" src="/api/media/${item.id}"></video>`
-        : `<img loading="lazy" src="${previewSrc}" alt="">`;
-      return `
+    memoriesReel.innerHTML = d.items.map((item) => `
       <button class="memoryItem" type="button" data-id="${item.id}" data-kind="${item.kind}">
-        ${face}
+        ${item.kind === 'video' ? `<video muted preload="metadata" src="/api/media/${item.id}"></video>` : `<img loading="lazy" src="/api/media/${item.id}" alt="">`}
         <span>${item.yearsAgo}y ago</span>
-      </button>`;
-    }).join('');
+      </button>`).join('');
     memoriesReel.querySelectorAll('.memoryItem').forEach((btn, i) => {
       btn.addEventListener('click', () => openViewer(d.items[i], `/api/media/${d.items[i].id}`));
       btn.querySelector('img, video')?.addEventListener('error', () => btn.remove());
@@ -225,21 +222,45 @@ friendsBtn.addEventListener('click', () => showAppView('friends'));
 
 let friendsLoaded = false;
 let friendsCache = [];
+const friendsPip = $('#friendsPip');
+
+function showFriendSkeletons(count = 6) {
+  friendsList.setAttribute('aria-busy', 'true');
+  friendsList.innerHTML = Array.from({ length: count }, (_, i) => `
+    <li class="friendSkeleton" style="--i:${i}" aria-hidden="true">
+      <span class="skAvatar shim"></span>
+      <span class="skLines"><i class="shim"></i><i class="shim"></i></span>
+    </li>`).join('');
+  setPip(friendsPip, 'thinking');
+}
+
+function showFriendsState(options) {
+  friendsList.setAttribute('aria-busy', 'false');
+  friendsList.innerHTML = '';
+  const li = document.createElement('li');
+  li.appendChild(buildState(options));
+  friendsList.appendChild(li);
+}
+
 async function loadFriends() {
   if (friendsLoaded) return;
+  showFriendSkeletons();
   try {
     const r = await fetch('/api/users');
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { friendsList.innerHTML = `<li class="feedState"><p>couldn\u2019t load friends \u2014 try again</p></li>`; return; }
+    if (!r.ok) throw new Error('failed');
     friendsLoaded = true;
     friendsCache = d.users;
     friendsList.setAttribute('aria-busy', 'false');
     friendsList.innerHTML = '';
-    for (const u of d.users) {
+    const others = d.users.filter((u) => !u.isMe);
+    setPip(friendsPip, others.length ? 'happy' : 'welcoming');
+    d.users.forEach((u, i) => {
       const li = document.createElement('li');
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'friendRow';
+      row.style.animationDelay = `${Math.min(i, 8) * 45}ms`;
       row.innerHTML = `
         <span class="avatar">${escapeHtml(u.user.charAt(0))}</span>
         <span class="meta"><b>${escapeHtml(u.user)}</b><span>${u.postCount} post${u.postCount === 1 ? '' : 's'}</span></span>
@@ -248,9 +269,26 @@ async function loadFriends() {
       row.addEventListener('click', () => openProfile(u.user));
       li.appendChild(row);
       friendsList.appendChild(li);
+    });
+    if (!others.length) {
+      const li = document.createElement('li');
+      li.appendChild(buildState({
+        expression: 'welcoming',
+        title: 'it\u2019s just you so far',
+        text: 'Pip is ready to meet your friends. Send someone an invite.',
+        actions: [{ label: 'invite a friend', icon: 'user-plus', primary: true, onClick: () => inviteBtn.click() }],
+      }));
+      friendsList.appendChild(li);
     }
   } catch {
-    friendsList.innerHTML = `<li class="feedState"><p>network error \u2014 try again</p></li>`;
+    const offline = !navigator.onLine;
+    setPip(friendsPip, 'sad');
+    showFriendsState({
+      expression: offline ? 'sad' : 'confused',
+      title: offline ? 'you\u2019re offline' : 'couldn\u2019t load friends',
+      text: offline ? 'Pip will fetch everyone as soon as you\u2019re back online.' : 'Something went wrong on the way. Give it another try.',
+      actions: [{ label: 'try again', icon: 'retry', primary: true, onClick: () => loadFriends() }],
+    });
   }
 }
 
@@ -263,15 +301,22 @@ const profileSentinelObserver = new IntersectionObserver((entries) => {
 }, { rootMargin: '600px 0px' });
 profileSentinelObserver.observe($('#profileSentinel'));
 
+function showProfileSkeletons(count = 9) {
+  profileGrid.innerHTML = Array.from({ length: count }, (_, i) => `<span class="skTile shim" style="--i:${i}" aria-hidden="true"></span>`).join('');
+}
+
 function openProfile(user) {
   profileDialog.showModal();
-  $('#profileInitial').textContent = user.charAt(0);
+  const initial = $('#profileInitial');
+  initial.textContent = user.charAt(0);
   $('#profileName').textContent = user;
-  $('#profilePostCount').textContent = '';
-  profileGrid.innerHTML = '';
-  profileGrid.setAttribute('aria-busy', 'true');
   const cached = friendsCache.find((u) => u.user === user);
-  $('#profilePostCount').textContent = cached ? `${cached.postCount} post${cached.postCount === 1 ? '' : 's'}` : '';
+  const count = $('#profilePostCount');
+  if (cached) count.textContent = `${cached.postCount} post${cached.postCount === 1 ? '' : 's'}`;
+  else count.innerHTML = '<span class="skCount shim" aria-hidden="true"></span>';
+  setPip($('#profilePip'), 'thinking');
+  profileGrid.setAttribute('aria-busy', 'true');
+  showProfileSkeletons();
   profileState = { user, cursor: null, loading: false, gen: (profileState?.gen || 0) + 1 };
   loadProfilePage(true);
 }
@@ -299,31 +344,44 @@ async function loadProfilePage(first = false) {
   profileGrid.setAttribute('aria-busy', 'false');
 
   if (!data) {
-    if (first) profileGrid.innerHTML = '<p class="feedState"><p>couldn\u2019t load this profile \u2014 try again</p></p>';
+    if (first) {
+      const offline = !navigator.onLine;
+      setPip($('#profilePip'), offline ? 'sad' : 'confused');
+      profileGrid.replaceChildren(buildState({
+        expression: offline ? 'sad' : 'confused',
+        title: offline ? 'you\u2019re offline' : 'couldn\u2019t load this profile',
+        text: offline ? 'Reconnect and Pip will bring the photos back.' : 'The photos are safe. Try loading them again.',
+        actions: [{
+          label: 'try again',
+          icon: 'retry',
+          primary: true,
+          onClick: () => {
+            showProfileSkeletons();
+            setPip($('#profilePip'), 'thinking');
+            profileState.loading = false;
+            loadProfilePage(true);
+          },
+        }],
+      }));
+    }
     return;
   }
 
+  if (first) profileGrid.innerHTML = '';
   for (const item of data.items) {
     const thumb = document.createElement('button');
     thumb.type = 'button';
     thumb.className = 'profileThumb';
     const src = `/api/media/${item.id}`;
-    const previewSrc = item.thumbId ? `/api/media/${item.thumbId}` : null;
     const stats = `
       <span class="thumbStats">
         <span><svg class="ico"><use href="#i-heart"/></svg>${item.loveCount}</span>
         <span><svg class="ico"><use href="#i-comment"/></svg>${item.commentCount}</span>
       </span>`;
     if (item.kind === 'video') {
-      // With a generated poster, a plain <img> shows the preview with no
-      // video decode at all; without one (older posts), fall back to the
-      // browser's own frame-at-timestamp trick on the full video.
-      const videoThumb = previewSrc
-        ? `<img src="${previewSrc}" alt="" loading="lazy">`
-        : `<video src="${src}#t=0.1" muted playsinline preload="metadata"></video>`;
-      thumb.innerHTML = `${videoThumb}<span class="playBadge"><svg class="ico"><use href="#i-play"/></svg></span>${stats}`;
+      thumb.innerHTML = `<video src="${src}#t=0.1" muted playsinline preload="metadata"></video><span class="videoMark" role="img" aria-label="video"><svg class="ico"><use href="#i-video"/></svg></span>${stats}`;
     } else {
-      thumb.innerHTML = `<img src="${previewSrc || src}" alt="${escapeHtml(item.caption || '')}" loading="lazy">${stats}`;
+      thumb.innerHTML = `<img src="${src}" alt="${escapeHtml(item.caption || '')}" loading="lazy">${stats}`;
     }
     const el = thumb.querySelector('img, video');
     el.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -332,13 +390,21 @@ async function loadProfilePage(first = false) {
     profileGrid.appendChild(thumb);
   }
   state.cursor = data.nextCursor;
+  if (first) {
+    if (!data.nextCursor) $('#profilePostCount').textContent = `${data.items.length} post${data.items.length === 1 ? '' : 's'}`;
+    setPip($('#profilePip'), data.items.length ? 'happy' : 'sleeping');
+  }
   if (first && !data.items.length) {
-    profileGrid.innerHTML = '<p class="feedState"><p>nothing posted yet.</p></p>';
+    profileGrid.replaceChildren(buildState({
+      expression: 'sleeping',
+      title: 'nothing posted yet',
+      text: state.user === me ? 'Your first photo or video will show up here.' : `${state.user} hasn\u2019t shared anything yet. Pip is keeping watch.`,
+    }));
   }
 }
 
 $('#profileClose').addEventListener('click', () => profileDialog.close());
-profileDialog.addEventListener('close', () => { profileGrid.innerHTML = ''; profileState = null; });
+profileDialog.addEventListener('close', () => { profileGrid.innerHTML = ''; profileState = null; $('#profilePostCount').textContent = ''; });
 
 async function doLogout() {
   await fetch('/api/auth/logout', { method: 'POST' });
@@ -464,11 +530,11 @@ function clearTransient() {
   feed.querySelectorAll('[data-skeleton], .feedState').forEach((n) => n.remove());
 }
 
-function feedState({ mood = 'tilt', title, text, detail, actions = [] }) {
+function buildState({ expression = 'happy', title, text, detail, actions = [] }) {
   const box = document.createElement('div');
   box.className = 'feedState';
   box.innerHTML = `
-    <div class="mascot ${mood}" data-penguin></div>
+    <div class="mascot" data-pip="${expression}"></div>
     <h3>${escapeHtml(title)}</h3>
     <p>${escapeHtml(text)}</p>
     ${detail ? `<code>${escapeHtml(detail)}</code>` : ''}`;
@@ -482,7 +548,11 @@ function feedState({ mood = 'tilt', title, text, detail, actions = [] }) {
     box.appendChild(el);
   }
   mountPenguins(box);
-  feed.appendChild(box);
+  return box;
+}
+
+function feedState(options) {
+  feed.appendChild(buildState(options));
 }
 
 function reloadFeed() {
@@ -531,11 +601,12 @@ async function loadMore(first = false) {
 
   if (failure) {
     if (failure.status === 401) { me = null; showSignedOut(); return; }
+    const offline = !navigator.onLine;
     feedState({
-      mood: 'tilt',
-      title: 'the feed hit a snag',
-      text: 'the photos are safe — the server just couldn\u2019t list them.',
-      detail: failure.detail,
+      expression: offline ? 'sad' : 'confused',
+      title: offline ? 'you\u2019re offline' : 'the feed hit a snag',
+      text: offline ? 'Pip can\u2019t reach the internet. Reconnect and the feed will come right back.' : 'the photos are safe — the server just couldn\u2019t list them.',
+      detail: offline ? '' : failure.detail,
       actions: [
         { label: 'try again', icon: 'retry', primary: true, onClick: () => reloadFeed() },
         { label: 'run a check', icon: 'alert', href: '/api/health' },
@@ -551,9 +622,9 @@ async function loadMore(first = false) {
   if (!feed.querySelector('.post')) {
     const filtered = !!filter.month;
     feedState({
-      mood: '',
+      expression: filtered ? 'curious' : 'sleeping',
       title: filtered ? 'nothing in this view' : 'nothing here yet',
-      text: filtered ? 'try another month.' : 'be the first to add something. the penguin is waiting.',
+      text: filtered ? 'try another month.' : 'Pip is napping until someone adds the first photo.',
       actions: filtered
         ? [{ label: 'show everyone', icon: 'home', primary: true, onClick: () => { monthPicker.value = ''; setFilter({ month: null }); } }]
         : [{ label: 'add a photo', icon: 'plus', primary: true, onClick: () => composeDialog.showModal() }],
@@ -568,13 +639,47 @@ const feedSentinelObserver = new IntersectionObserver((entries) => {
 }, { rootMargin: '800px 0px' });
 feedSentinelObserver.observe($('#feedSentinel'));
 
+const sound = { on: false };
+
+function applySound() {
+  for (const badge of document.querySelectorAll('.soundBadge')) {
+    badge.classList.toggle('on', sound.on);
+    badge.setAttribute('aria-pressed', String(sound.on));
+    badge.setAttribute('aria-label', sound.on ? 'turn sound off for all videos' : 'turn sound on for all videos');
+  }
+  for (const v of document.querySelectorAll('.postMedia video, #viewerBody video')) v.muted = !sound.on;
+}
+
+function playWithFallback(v) {
+  v.play().catch(() => {
+    if (!v.muted) {
+      v.muted = true;
+      v.play().catch(() => {});
+    }
+  });
+}
+
 const playObserver = new IntersectionObserver((entries) => {
   for (const e of entries) {
     const v = e.target;
-    if (e.isIntersecting && e.intersectionRatio > 0.6) v.play().catch(() => {});
+    if (e.isIntersecting && e.intersectionRatio > 0.6) playWithFallback(v);
     else v.pause();
   }
 }, { threshold: [0, 0.6, 1] });
+
+function wireSoundBadge(badge, video) {
+  badge.hidden = false;
+  badge.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sound.on = !sound.on;
+    applySound();
+    if (sound.on) playWithFallback(video);
+    toast(sound.on ? 'sound on for all videos' : 'sound off', 2000, sound.on ? 'excited' : 'sleeping');
+  });
+  badge.classList.toggle('on', sound.on);
+  badge.setAttribute('aria-pressed', String(sound.on));
+  badge.setAttribute('aria-label', sound.on ? 'turn sound off for all videos' : 'turn sound on for all videos');
+}
 
 function wireMedia(media, el, src, kind, eager) {
   const done = () => { media.classList.remove('loading', 'broken'); media.classList.add('loaded'); };
@@ -585,7 +690,7 @@ function wireMedia(media, el, src, kind, eager) {
   el.addEventListener('dragstart', (e) => e.preventDefault());
   if (kind !== 'video' && !eager) el.loading = 'lazy';
   el.src = src;
-  if (kind === 'video') playObserver.observe(el);
+  if (kind === 'video') { el.muted = !sound.on; playObserver.observe(el); }
   media._retry = () => {
     media.classList.remove('broken');
     media.classList.add('loading');
@@ -604,21 +709,17 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
   const media = node.querySelector('.postMedia');
   const img = node.querySelector('img');
   const video = node.querySelector('video');
-  // The feed shows the small, fast-loading preview when one exists (newer
-  // posts — see uploadThumbnailInBackground); opening a post always loads
-  // the real, full-quality original, never the preview.
   const src = `/api/media/${item.id}`;
-  const previewSrc = item.thumbId ? `/api/media/${item.thumbId}` : src;
   if (item.kind === 'video') {
     video.hidden = false;
     img.remove();
-    node.querySelector('.playBadge').hidden = false;
-    if (item.thumbId) video.poster = previewSrc;
     wireMedia(media, video, src, 'video', eager);
+    wireSoundBadge(node.querySelector('.soundBadge'), video);
   } else {
     video.remove();
+    node.querySelector('.soundBadge').remove();
     img.alt = item.caption || `photo from ${item.user}`;
-    wireMedia(media, img, previewSrc, 'image', eager);
+    wireMedia(media, img, src, 'image', eager);
   }
 
   const who = node.querySelector('.who');
@@ -643,6 +744,7 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
   loveBtn.setAttribute('aria-pressed', String(!!item.loved));
   node.querySelector('.loveCount').textContent = item.loveCount;
   loveBtn.addEventListener('click', () => toggleLove(item.id, loveBtn));
+  node.querySelector('.shareBtn').addEventListener('click', () => sharePost(item));
 
   node.querySelector('.commentCount').textContent = item.commentCount;
   const commentSection = node.querySelector('.commentSection');
@@ -889,6 +991,15 @@ function openViewer(item, src) {
   el.addEventListener('error', () => { viewer.close(); toast('couldn\u2019t load that one'); });
   el.addEventListener('contextmenu', (e) => e.preventDefault());
   el.addEventListener('dragstart', (e) => e.preventDefault());
+  if (isVideo) {
+    el.muted = !sound.on;
+    el.addEventListener('volumechange', () => {
+      if (sound.on === el.muted) {
+        sound.on = !el.muted;
+        applySound();
+      }
+    });
+  }
   enableZoom(el);
   if (document.startViewTransition) document.startViewTransition(() => viewer.showModal());
   else viewer.showModal();
@@ -1070,119 +1181,6 @@ async function losslessChunks(file) {
   return chunks;
 }
 
-// Responsive images, the free way: Cloudflare Workers' CPU-time cap on the
-// free plan is far too small to transcode a multi-MB photo server-side, and
-// real server-side resizing (Cloudflare Images) is a paid add-on. So the one
-// genuinely free place to do this work is the uploader's own browser, which
-// has no such cap — generate a small preview here, upload it as an ordinary
-// (tiny) post through the exact same chunked pipeline as the original, and
-// let the feed load that instead of the full file. The original is never
-// touched or re-encoded — this is purely an extra, smaller copy for feeds
-// and grids; opening a post always shows the real, lossless original.
-const THUMB_MAX_DIM = 640;
-
-function scaledCanvas(source, srcW, srcH) {
-  const scale = Math.min(1, THUMB_MAX_DIM / Math.max(srcW, srcH));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(srcW * scale));
-  canvas.height = Math.max(1, Math.round(srcH * scale));
-  canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
-  return canvas;
-}
-
-function canvasToBlob(canvas, type, quality) {
-  return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
-}
-
-async function encodeThumb(canvas) {
-  // WebP first (small, broadly supported); JPEG fallback for anything that
-  // can't encode WebP via canvas (toBlob resolves null, never throws, on an
-  // unsupported type).
-  return (await canvasToBlob(canvas, 'image/webp', 0.60)) || (await canvasToBlob(canvas, 'image/jpeg', 0.60));
-}
-
-async function videoPosterCanvas(file) {
-  const url = URL.createObjectURL(file);
-  const video = document.createElement('video');
-  try {
-    video.muted = true;
-    video.playsInline = true;
-    video.preload = 'auto';
-    video.src = url;
-    await new Promise((resolve, reject) => {
-      video.addEventListener('loadeddata', resolve, { once: true });
-      video.addEventListener('error', () => reject(new Error('video decode failed')), { once: true });
-    });
-    video.currentTime = Math.min(1, (video.duration || 0) * 0.1);
-    await new Promise((resolve, reject) => {
-      video.addEventListener('seeked', resolve, { once: true });
-      video.addEventListener('error', () => reject(new Error('video seek failed')), { once: true });
-    });
-    return scaledCanvas(video, video.videoWidth, video.videoHeight);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-// Best-effort only: a thumbnail is a loading-speed nicety, never a
-// requirement, so any failure here (an old browser, an odd codec) just
-// means this post falls back to its full image — exactly like every post
-// made before this feature existed.
-async function generateThumbnail(file, kind) {
-  try {
-    if (kind === 'video') {
-      return await encodeThumb(await videoPosterCanvas(file));
-    }
-    const bitmap = await createImageBitmap(file);
-    try {
-      return await encodeThumb(scaledCanvas(bitmap, bitmap.width, bitmap.height));
-    } finally {
-      bitmap.close?.();
-    }
-  } catch {
-    return null;
-  }
-}
-
-async function uploadMedia({ kind, mime, caption = '', chunks, thumbnailOf = null, onProgress }) {
-  const compressedSize = chunks.reduce((n, c) => n + c.length, 0);
-  const initRes = await fetch('/api/upload/init', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ kind, mime, originalSize: compressedSize, caption, thumbnailOf }),
-  });
-  if (!initRes.ok) {
-    const b = await initRes.json().catch(() => ({}));
-    throw new Error(b.detail || b.error || 'could not start upload');
-  }
-  const { mediaId } = await initRes.json();
-
-  const hashes = await uploadChunksParallel(mediaId, chunks, onProgress || (() => {}));
-
-  const manifestSha256 = await sha256Hex(new TextEncoder().encode(hashes.join(',')));
-  const completeRes = await fetch('/api/upload/complete', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ mediaId, manifestSha256 }),
-  });
-  if (!completeRes.ok) {
-    const b = await completeRes.json().catch(() => ({}));
-    throw new Error(b.detail || b.error || 'could not finish upload');
-  }
-  return mediaId;
-}
-
-async function uploadThumbnailInBackground(file, kind, mediaId) {
-  try {
-    const blob = await generateThumbnail(file, kind);
-    if (!blob) return;
-    const chunks = await losslessChunks(blob);
-    await uploadMedia({ kind: 'image', mime: blob.type, chunks, thumbnailOf: mediaId });
-  } catch {
-    // never surface this — the post itself already succeeded
-  }
-}
-
 async function uploadChunksParallel(mediaId, chunks, onProgress, concurrency = 5) {
   let next = 0, completed = 0;
   const hashes = new Array(chunks.length);
@@ -1244,7 +1242,7 @@ async function handleFile(file) {
 
   try {
     const kind = file.type.startsWith('video/') ? 'video' : 'image';
-    const mime = file.type || (kind === 'video' ? 'video/mp4' : 'image/jpeg');
+    setPip($('#uploadPip'), 'thinking');
 
     // Compress FIRST, then tell the server the real (post-gzip) byte count.
     // The server works out how many 1.5MB chunks to expect from whatever
@@ -1258,50 +1256,208 @@ async function handleFile(file) {
     // keeps the two counts identical by construction.
     stage.textContent = 'packing it lossless\u2026';
     const chunks = await losslessChunks(file);
+    const compressedSize = chunks.reduce((n, c) => n + c.length, 0);
 
-    stage.textContent = `sending 0/${chunks.length} pieces\u2026`;
-    const mediaId = await uploadMedia({
-      kind, mime, caption, chunks,
-      onProgress: (done, total) => {
-        bar.value = Math.round((done / total) * 100);
-        stage.textContent = `sending ${done}/${total} pieces\u2026`;
-      },
+    stage.textContent = 'asking Pip to make room\u2026';
+    const initRes = await fetch('/api/upload/init', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind, mime: file.type || (kind === 'video' ? 'video/mp4' : 'image/jpeg'), originalSize: compressedSize, caption }),
     });
+    if (!initRes.ok) {
+      const b = await initRes.json().catch(() => ({}));
+      throw new Error(b.detail || b.error || 'could not start upload');
+    }
+    const { mediaId } = await initRes.json();
+
+    setPip($('#uploadPip'), 'excited');
+    stage.textContent = `sending 0/${chunks.length} pieces\u2026`;
+    const hashes = await uploadChunksParallel(mediaId, chunks, (done, total) => {
+      bar.value = Math.round((done / total) * 100);
+      stage.textContent = `sending ${done}/${total} pieces\u2026`;
+    });
+
+    stage.textContent = 'checking every byte\u2026';
+    const manifestSha256 = await sha256Hex(new TextEncoder().encode(hashes.join(',')));
+    const completeRes = await fetch('/api/upload/complete', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mediaId, manifestSha256 }),
+    });
+    if (!completeRes.ok) {
+      const b = await completeRes.json().catch(() => ({}));
+      throw new Error(b.detail || b.error || 'could not finish upload');
+    }
 
     clearTransient();
     renderPost({ id: mediaId, user: me, kind, caption, createdAt: Date.now(), loveCount: 0, loved: false, commentCount: 0 }, { prepend: true, eager: true });
     $('#caption').value = '';
     composeDialog.close();
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    toast('posted. the penguin approves.');
-
-    // Fire-and-forget: a small preview other people's feeds can load instead
-    // of the full original. Never blocks or can fail the post itself — see
-    // uploadThumbnailInBackground()'s own try/catch.
-    uploadThumbnailInBackground(file, kind, mediaId);
+    toast('posted! Pip approves.', 3200, 'celebrating');
+    setPip($('#uploadPip'), 'celebrating');
   } catch (ex) {
     err.textContent = ex.message || 'upload failed.';
+    setPip($('#uploadPip'), 'sad');
   } finally {
     bar.hidden = true;
     stage.hidden = true;
   }
 }
 
-function subscribeToUpdates() {
-  if (!('EventSource' in window)) return;
-  const topic = document.querySelector('meta[name="ntfy-topic"]')?.content;
-  if (!topic) return;
-  const es = new EventSource(`https://ntfy.sh/${topic}/sse`);
-  es.onmessage = (e) => {
-    try {
-      const msg = JSON.parse(e.data);
-      if (msg.event === 'message') {
-        toast(msg.message || 'new post');
-        reloadFeed();
-      }
-    } catch {}
-  };
+async function sharePost(item) {
+  const url = `${SHARE_ORIGIN}/#/p/${item.id}`;
+  const title = `${item.user} on OurPhoto`;
+  if (navigator.share) {
+    try { await navigator.share({ title, text: item.caption || '', url }); } catch {}
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('link copied. friends need to be signed in to open it.', 3200, 'happy');
+  } catch {
+    window.prompt('copy this link:', url);
+  }
 }
+
+async function handleDeepLink() {
+  if (!me) return;
+  const hash = location.hash;
+  if (hash === '#/friends') { showAppView('friends'); return; }
+  const m = /^#\/p\/(\d+)$/.exec(hash);
+  if (!m) return;
+  const id = m[1];
+  try {
+    const r = await fetch(`/api/photos?id=${id}`);
+    if (!r.ok) throw new Error('missing');
+    const { item } = await r.json();
+    openViewer(item, `/api/media/${id}`);
+  } catch {
+    toast('couldn\u2019t find that post', 3200, 'confused');
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+}
+window.addEventListener('hashchange', handleDeepLink);
+viewer.addEventListener('close', () => {
+  if (/^#\/p\/\d+$/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+});
+
+const notifyBtn = $('#notifyBtn');
+const notifyDialog = $('#notifyDialog');
+const notifyStatus = $('#notifyStatus');
+const notifyToggle = $('#notifyToggle');
+const notifyPrefs = $('#notifyPrefs');
+const notifyTest = $('#notifyTest');
+const notifyError = $('#notifyError');
+const prefInputs = { posts: $('#prefPosts'), likes: $('#prefLikes'), comments: $('#prefComments') };
+
+async function renderNotifyDialog(celebrate = false) {
+  notifyError.textContent = '';
+  notifyToggle.hidden = true;
+  notifyPrefs.hidden = true;
+  notifyTest.hidden = true;
+  let state;
+  try {
+    state = await pushState();
+  } catch (ex) {
+    setPip($('#notifyPip'), 'confused');
+    notifyStatus.textContent = 'Could not check this device. Try again in a moment.';
+    return;
+  }
+  if (!state.supported) {
+    setPip($('#notifyPip'), state.ios ? 'curious' : 'confused');
+    notifyStatus.textContent = state.reason;
+    return;
+  }
+  if (state.permission === 'denied') {
+    setPip($('#notifyPip'), 'sad');
+    notifyStatus.textContent = 'Notifications are blocked for OurPhoto. Allow them in your browser or phone settings, then come back here.';
+    return;
+  }
+  notifyToggle.hidden = false;
+  if (state.subscribed) {
+    setPip($('#notifyPip'), celebrate ? 'celebrating' : 'happy');
+    notifyStatus.textContent = 'Notifications are on for this device.';
+    notifyToggle.textContent = 'turn off on this device';
+    notifyToggle.classList.remove('primary');
+    notifyToggle.dataset.mode = 'off';
+    notifyPrefs.hidden = false;
+    notifyTest.hidden = false;
+    for (const [key, input] of Object.entries(prefInputs)) input.checked = state.prefs[key] !== false;
+  } else {
+    setPip($('#notifyPip'), 'welcoming');
+    notifyStatus.textContent = 'Get a nudge when friends post, love or comment. Pip will only knock when it matters.';
+    notifyToggle.textContent = 'turn on notifications';
+    notifyToggle.classList.add('primary');
+    notifyToggle.dataset.mode = 'on';
+  }
+}
+
+notifyBtn.addEventListener('click', () => { notifyDialog.showModal(); renderNotifyDialog(); });
+$('#notifyClose').addEventListener('click', () => notifyDialog.close());
+
+notifyToggle.addEventListener('click', async () => {
+  notifyToggle.disabled = true;
+  notifyError.textContent = '';
+  const turningOn = notifyToggle.dataset.mode === 'on';
+  try {
+    if (turningOn) await enablePush(); else await disablePush();
+    await renderNotifyDialog(turningOn);
+  } catch (ex) {
+    notifyError.textContent = ex.message || 'something went wrong';
+    setPip($('#notifyPip'), 'sad');
+  } finally {
+    notifyToggle.disabled = false;
+  }
+});
+
+for (const [key, input] of Object.entries(prefInputs)) {
+  input.addEventListener('change', async () => {
+    try { await savePrefs({ [key]: input.checked }); } catch { input.checked = !input.checked; notifyError.textContent = 'could not save that choice'; }
+  });
+}
+
+notifyTest.addEventListener('click', async () => {
+  notifyTest.disabled = true;
+  notifyError.textContent = '';
+  try {
+    const r = await sendTest();
+    if (!r.sent) notifyError.textContent = 'The test did not reach this device. Turn notifications off and on again.';
+  } catch (ex) {
+    notifyError.textContent = ex.message || 'could not send a test';
+  } finally {
+    notifyTest.disabled = false;
+  }
+});
+
+const PUSH_FACES = { post: 'excited', love: 'happy', comment: 'curious', test: 'celebrating' };
+
+function initNotifications() {
+  notifyBtn.hidden = false;
+  listenToServiceWorker({
+    onPush: (payload) => toast(payload.body ? `${payload.title}: ${payload.body}` : payload.title || 'something new', 4800, PUSH_FACES[payload.type] || 'happy'),
+    onNavigate: (url) => {
+      const next = new URL(url, location.origin);
+      if (next.hash && next.hash !== location.hash) location.hash = next.hash;
+      else handleDeepLink();
+    },
+  });
+}
+
+const offlineBar = $('#offlineBar');
+function syncOffline() {
+  offlineBar.hidden = navigator.onLine;
+  if (navigator.onLine) mountPenguins(offlineBar);
+}
+window.addEventListener('offline', () => { syncOffline(); mountPenguins(offlineBar); });
+window.addEventListener('online', () => {
+  syncOffline();
+  toast('back online', 2400, 'happy');
+  if (me && feed.querySelector('.feedState') && !feed.querySelector('.post')) reloadFeed();
+});
+syncOffline();
+mountPenguins(offlineBar);
+
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 

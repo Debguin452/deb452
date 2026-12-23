@@ -1,0 +1,19 @@
+<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f0c96a"/><stop offset="1" stop-color="#deb452"/></linearGradient></defs><rect width="512" height="512" rx="108" fill="url(#g)"/><g transform="translate(56.31999999999999 64.32) scale(3.0254545454545454)"><g transform="translate(6 14)">
+  <ellipse cx="60" cy="115" rx="26" ry="4" fill="#000" opacity=".14"/>
+  <g class="pip-body" transform="rotate(0 60 100)">
+    <ellipse cx="46" cy="110" rx="10" ry="5" fill="#deb452" stroke="#b98a26" stroke-width="1.2"/>
+    <ellipse cx="74" cy="110" rx="10" ry="5" fill="#deb452" stroke="#b98a26" stroke-width="1.2"/>
+    <g transform="rotate(4 30 64)"><g class="pip-wing pip-wing-l"><path d="M30 58C14 62 10 84 20 94C28 90 34 78 32 62Z" fill="#3b3556" stroke="#4b4573" stroke-width="1.5" stroke-linejoin="round"/></g></g>
+    <g transform="rotate(-4 90 64)"><g class="pip-wing pip-wing-r"><path d="M90 58C106 62 110 84 100 94C92 90 86 78 88 62Z" fill="#3b3556" stroke="#4b4573" stroke-width="1.5" stroke-linejoin="round"/></g></g>
+    <path d="M60 16C84 16 98 38 98 68C98 96 82 110 60 110C38 110 22 96 22 68C22 38 36 16 60 16Z" fill="#2a2540" stroke="#4b4573" stroke-width="2"/>
+    <ellipse cx="60" cy="83" rx="22" ry="26" fill="#fff3d6"/>
+    <path d="M60 34C50 26 34 32 34 48C34 60 46 66 60 60C74 66 86 60 86 48C86 32 70 26 60 34Z" fill="#fff3d6"/>
+    <ellipse cx="39" cy="58" rx="5.2" ry="3.2" fill="#ff8f7d" opacity=".8"/><ellipse cx="81" cy="58" rx="5.2" ry="3.2" fill="#ff8f7d" opacity=".8"/>
+    <path d="M43 47Q49 41 55 47M65 47Q71 41 77 47" fill="none" stroke="#2a2540" stroke-width="3.4" stroke-linecap="round"/><path d="M52 56Q60 51 68 56Q64 64 60 65Q56 64 52 56Z" fill="#deb452" stroke="#b98a26" stroke-width="1.2" stroke-linejoin="round"/><path d="M54 67Q60 72 66 67" fill="none" stroke="#2a2540" stroke-width="2" stroke-linecap="round"/>
+    <path d="M32 73Q60 87 88 73L90 84Q60 99 30 84Z" fill="#deb452" stroke="#b98a26" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M35 79Q60 93 85 79" fill="none" stroke="#b98a26" stroke-width="2" stroke-linecap="round" opacity=".7"/>
+    <path d="M76 88L82 106L93 101L87 84Z" fill="#deb452" stroke="#b98a26" stroke-width="1.4" stroke-linejoin="round"/>
+    
+  </g>
+  <path d="M97 30l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#deb452"/>
+</g></g></svg>

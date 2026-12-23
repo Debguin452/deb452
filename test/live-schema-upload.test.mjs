@@ -103,39 +103,3 @@ test('on the real live schema (media_chunks.size NOT NULL, comments.body, reacti
   assert.equal(chunkRows.n, chunkCount);
   assert.equal(chunkRows.s, compressed.byteLength, 'the size column must hold the real chunk byte length');
 });
-
-test('finishing an upload with NTFY_TOPIC set notifies via context.waitUntil and does not crash', async () => {
-  const db = makeD1(LIVE_SQL);
-  const env = { DB: db, RATE_LIMIT: fakeKv(), SESSION_SECRET: 'test-secret', NTFY_TOPIC: 'topic-xyz' };
-  await db.prepare('INSERT INTO users (username, password_hash, password_salt, created_at, password_iters) VALUES (?, ?, ?, ?, ?)').bind('deb', 'h', 's', 1, 10000).run();
-  const cookie = (await createSessionCookie(env, 'deb')).split(';')[0].split('=')[1];
-
-  const compressed = await gzip(new Uint8Array(1000).fill(3));
-  const initRes = await initPost({
-    request: req('/api/upload/init', cookie, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'image', mime: 'image/webp', originalSize: compressed.byteLength, caption: 'ping' }) }),
-    env,
-  });
-  const { mediaId } = await initRes.json();
-  const chunk = await chunkPost({
-    request: req('/api/upload/chunk', cookie, { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'x-media-id': String(mediaId), 'x-chunk-index': '0', 'x-chunk-hash': await sha256Hex(compressed) }, body: compressed }),
-    env,
-  });
-  assert.equal(chunk.status, 200);
-
-  const pushed = [];
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url) => { pushed.push(String(url)); return new Response('ok'); };
-  const waits = [];
-  try {
-    const done = await completePost({
-      request: req('/api/upload/complete', cookie, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mediaId }) }),
-      env,
-      waitUntil: (p) => waits.push(p),
-    });
-    assert.equal(done.status, 200, await done.clone().text());
-    await Promise.all(waits);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
-  assert.ok(pushed.some((u) => u.includes('ntfy.sh/topic-xyz')), 'a notification should have been sent');
-});

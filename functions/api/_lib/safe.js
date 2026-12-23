@@ -7,7 +7,7 @@ export function safe(handler) {
       await ensureSchema(ctx.env.DB, ctx.env.RATE_LIMIT);
       return await handler(ctx);
     } catch (err) {
-      console.error('deb452 error:', err && err.stack ? err.stack : err);
+      console.error('ourphoto error:', err && err.stack ? err.stack : err);
       return new Response(
         JSON.stringify({ error: 'server error', detail: String((err && err.message) || err) }),
         { status: 500, headers: { 'content-type': 'application/json' } }

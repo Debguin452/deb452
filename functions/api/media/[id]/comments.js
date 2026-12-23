@@ -1,6 +1,7 @@
 import { enforceRateLimit } from '../../_lib/ratelimit.js';
 import { getUser, json } from '../../_lib/auth.js';
 import { safe } from '../../_lib/safe.js';
+import { notifyUsers, runInBackground } from '../../_lib/push.js';
 
 const MAX_COMMENT = 500;
 
@@ -21,7 +22,7 @@ export const onRequestGet = safe(async ({ request, env, params }) => {
   });
 });
 
-export const onRequestPost = safe(async ({ request, env, params }) => {
+export const onRequestPost = safe(async ({ request, env, params, waitUntil }) => {
   const user = await getUser(request, env);
   if (!user) return json({ error: 'sign in required' }, { status: 401 });
 
@@ -35,7 +36,7 @@ export const onRequestPost = safe(async ({ request, env, params }) => {
   const text = typeof body?.text === 'string' ? body.text.trim().slice(0, MAX_COMMENT) : '';
   if (!text) return json({ error: 'empty comment' }, { status: 400 });
 
-  const media = await env.DB.prepare("SELECT 1 FROM media WHERE id = ? AND status = 'complete'").bind(id).first();
+  const media = await env.DB.prepare("SELECT username FROM media WHERE id = ? AND status = 'complete'").bind(id).first();
   if (!media) return json({ error: 'post not found' }, { status: 404 });
 
   const createdAt = Date.now();
@@ -43,5 +44,15 @@ export const onRequestPost = safe(async ({ request, env, params }) => {
     'INSERT INTO comments (media_id, username, text, created_at) VALUES (?, ?, ?, ?) RETURNING id'
   ).bind(id, user, text, createdAt).first();
 
+  if (media.username !== user) {
+    runInBackground(waitUntil, notifyUsers(env, [media.username], {
+      title: `${user} commented`,
+      body: text.length > 90 ? `${text.slice(0, 87)}…` : text,
+      tag: `comment-${id}`,
+      url: `/#/p/${id}`,
+      mediaId: id,
+      type: 'comment',
+    }, { pref: 'comments', topic: `comment-${id}` }));
+  }
   return json({ id: inserted.id, user, text, createdAt });
 });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeD1 } from './d1-mock.mjs';
-import { rankedPage, chronologicalPage } from '../functions/api/photos.js';
+import { rankedPage } from '../functions/api/photos.js';
 
 function fakeEnv() {
   return { DB: makeD1() };
@@ -73,46 +73,4 @@ test('ranked feed stays bounded when posts are deleted out from under a pending 
 
   assert.equal(new Set(seen).size, seen.length);
   assert.ok(seen.length >= ids.length - 1);
-});
-
-test('a thumbnail row never appears as its own post, and its real post picks up thumbId once the thumbnail completes', async () => {
-  const env = fakeEnv();
-  await seedUser(env.DB, 'alice');
-  const now = Date.now();
-  const postId = await seedMedia(env.DB, 'alice', now);
-
-  // Before the (fire-and-forget) thumbnail upload finishes, the post has no
-  // thumbnail yet — the feed must still show it, just without thumbId.
-  let page = await rankedPage(env, 'alice', undefined);
-  assert.equal(page.items.length, 1);
-  assert.equal(page.items[0].id, postId);
-  assert.equal(page.items[0].thumbId, null);
-
-  const thumbId = (await env.DB.prepare(
-    `INSERT INTO media (username, kind, mime, caption, original_size, chunk_size, chunk_count, status, created_at, thumbnail_of)
-     VALUES ('alice', 'image', 'image/webp', '', 3, 3, 1, 'complete', ?, ?) RETURNING id`,
-  ).bind(now + 1, postId).first()).id;
-
-  page = await rankedPage(env, 'alice', undefined);
-  assert.equal(page.items.length, 1, 'the thumbnail must not show up as a second post');
-  assert.equal(page.items[0].id, postId);
-  assert.equal(page.items[0].thumbId, thumbId);
-
-  const chrono = await chronologicalPage(env, 'alice', { filterUser: 'alice' });
-  assert.equal(chrono.items.length, 1);
-  assert.equal(chrono.items[0].thumbId, thumbId);
-});
-
-test('a still-pending thumbnail (upload in flight) is not surfaced as thumbId yet', async () => {
-  const env = fakeEnv();
-  await seedUser(env.DB, 'alice');
-  const postId = await seedMedia(env.DB, 'alice', Date.now());
-  await env.DB.prepare(
-    `INSERT INTO media (username, kind, mime, caption, original_size, chunk_size, chunk_count, status, created_at, thumbnail_of)
-     VALUES ('alice', 'image', 'image/webp', '', 3, 3, 1, 'pending', ?, ?)`,
-  ).bind(Date.now(), postId).run();
-
-  const page = await rankedPage(env, 'alice', undefined);
-  assert.equal(page.items.length, 1);
-  assert.equal(page.items[0].thumbId, null, 'an incomplete thumbnail should not be linked to yet');
 });

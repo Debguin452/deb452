@@ -12,11 +12,8 @@ export const onRequestGet = safe(async ({ request, env }) => {
   if (limited) return limited;
 
   const { results } = await env.DB.prepare(
-    `SELECT id, username, kind, caption, created_at,
-       (SELECT t.id FROM media t WHERE t.thumbnail_of = media.id AND t.status = 'complete' LIMIT 1) AS thumb_id
-     FROM media
+    `SELECT id, username, kind, caption, created_at FROM media
      WHERE status = 'complete'
-       AND thumbnail_of IS NULL
        AND strftime('%m-%d', created_at / 1000, 'unixepoch') = strftime('%m-%d', 'now')
        AND strftime('%Y', created_at / 1000, 'unixepoch') != strftime('%Y', 'now')
      ORDER BY created_at DESC LIMIT 24`
@@ -28,7 +25,6 @@ export const onRequestGet = safe(async ({ request, env }) => {
     kind: r.kind,
     caption: r.caption,
     createdAt: r.created_at,
-    thumbId: r.thumb_id || null,
     yearsAgo: new Date().getFullYear() - new Date(r.created_at).getFullYear(),
   }));
 

@@ -20,6 +20,26 @@
 // path that was never there — so a scanner gets no signal it's been singled
 // out, just a site that looks entirely empty to it from here on.
 
+import { PUBLIC_ORIGIN } from './api/_lib/origin.js';
+
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+const CSP = [
+  "default-src 'self'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "connect-src 'self'",
+  "font-src 'self'",
+  "manifest-src 'self'",
+  "worker-src 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "object-src 'none'",
+].join('; ');
+
 const BAN_TTL_SECONDS = 30 * 24 * 3600;     // 30 days — long, but self-heals rather than being forever
 const NOTFOUND_WINDOW_SECONDS = 300;        // 5 minutes
 const NOTFOUND_BAN_THRESHOLD = 15;          // this many 404s from one IP inside the window -> ban
@@ -136,6 +156,25 @@ async function recordNotFound(env, ip) {
   } catch { /* skip this round of throttle-tracking rather than crash the request */ }
 }
 
+function sameOriginRequest(request, url) {
+  const origin = request.headers.get('origin');
+  if (origin) return origin === url.origin || origin === PUBLIC_ORIGIN;
+  const site = request.headers.get('sec-fetch-site');
+  return site === 'same-origin' || site === 'none';
+}
+
+function withSecurityHeaders(response, pathname) {
+  const res = new Response(response.body, response);
+  res.headers.set('x-content-type-options', 'nosniff');
+  res.headers.set('referrer-policy', 'same-origin');
+  res.headers.set('x-frame-options', 'DENY');
+  res.headers.set('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.headers.set('strict-transport-security', 'max-age=31536000; includeSubDomains');
+  if ((res.headers.get('content-type') || '').includes('text/html')) res.headers.set('content-security-policy', CSP);
+  if (pathname.startsWith('/api/')) res.headers.set('cross-origin-resource-policy', 'same-origin');
+  return res;
+}
+
 export async function onRequest({ request, env, next }) {
   if (!countryAllowed(env, request)) {
     return geoBlockedResponse();
@@ -147,13 +186,21 @@ export async function onRequest({ request, env, next }) {
     return new Response('not found', { status: 404 });
   }
 
-  const { pathname } = new URL(request.url);
+  const url = new URL(request.url);
+  const { pathname } = url;
   if (isSuspicious(pathname)) {
     await ban(env, ip);
     return new Response('not found', { status: 404 });
   }
 
+  if (UNSAFE_METHODS.has(request.method) && pathname.startsWith('/api/') && !sameOriginRequest(request, url)) {
+    return new Response(JSON.stringify({ error: 'cross-site request blocked' }), {
+      status: 403,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+
   const response = await next();
-  if (response.status === 404) await recordNotFound(env, ip);
-  return response;
+  if (response.status === 404 && !pathname.startsWith('/api/')) await recordNotFound(env, ip);
+  return withSecurityHeaders(response, pathname);
 }

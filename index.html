@@ -3,18 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>deb452</title>
-<meta name="description" content="A private photo &amp; video wall for me and my friends.">
+<title>OurPhoto</title>
+<meta name="description" content="A private photo and video wall for friends, with a penguin named Pip.">
 <meta name="theme-color" content="#deb452">
-<meta name="ntfy-topic" content="deb452-friends-a1k9x">
+<link rel="canonical" href="https://ourphoto.pages.dev/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OurPhoto">
+<meta property="og:title" content="OurPhoto">
+<meta property="og:description" content="A private photo and video wall for friends.">
+<meta property="og:url" content="https://ourphoto.pages.dev/">
+<meta property="og:image" content="https://ourphoto.pages.dev/icons/icon-512.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="OurPhoto">
 <link rel="manifest" href="/manifest.json">
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
+    <symbol id="i-volume-off" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4zM22 9l-6 6M16 9l6 6"/></symbol>
+    <symbol id="i-volume-on" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM15 10l6-3v10l-6-3z"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9zM10 20a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M7.5 7.5L12 3l4.5 4.5M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/></symbol>
     <symbol id="i-logo" viewBox="0 0 24 24">
       <rect width="24" height="24" rx="7" style="fill:var(--accent)"/>
       <ellipse cx="12" cy="13" rx="5.6" ry="7" fill="#1a1200"/>
@@ -49,8 +64,9 @@
 </svg>
 
 <header>
-  <h1><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg><span>deb452</span></h1>
+  <h1><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg><span>OurPhoto</span></h1>
   <output id="status" aria-live="polite"></output>
+  <button id="notifyBtn" type="button" class="ghost iconOnly" aria-label="notifications" hidden><svg class="ico"><use href="#i-bell"/></svg></button>
   <button id="signInNav" type="button" class="ghost"><svg class="ico"><use href="#i-login"/></svg><span>sign in</span></button>
   <button id="friendsBtn" type="button" class="ghost" hidden><svg class="ico"><use href="#i-friends"/></svg><span>friends</span></button>
   <button id="inviteBtn" type="button" class="ghost" hidden><svg class="ico"><use href="#i-user-plus"/></svg><span>invite a friend</span></button>
@@ -59,9 +75,11 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 
+<div id="offlineBar" role="status" hidden><span class="offlinePip" data-pip="sad"></span><span>You’re offline. Pip is waiting for the internet to come back.</span></div>
+
 <section id="landing">
   <div class="hero">
-    <div class="mascot" data-penguin></div>
+    <div class="mascot" data-pip="welcoming"></div>
     <h2>a private wall, for us.</h2>
     <p>Friends sign in to see and add photos &amp; videos. Everyone's welcome to leave a note below.</p>
     <output id="pulse" aria-live="polite">loading stats…</output>
@@ -142,7 +160,7 @@
   <div id="feedSentinel" aria-hidden="true"></div>
 
   <section id="friendsSection" hidden aria-label="friends">
-    <h2>friends</h2>
+    <div class="friendsHead"><h2>friends</h2><div class="friendsPip" id="friendsPip" data-pip="thinking"></div></div>
     <ul id="friendsList" aria-busy="true"></ul>
   </section>
 
@@ -156,14 +174,36 @@
     <data id="profileInitial"></data>
     <h2 id="profileName"></h2>
     <p id="profilePostCount"></p>
+    <div class="profilePip" id="profilePip" data-pip="thinking"></div>
   </header>
   <div id="profileGrid" aria-busy="true"></div>
   <p id="profileLoadingMore" hidden><span class="spinner" role="status" aria-label="loading more"></span></p>
   <div id="profileSentinel" aria-hidden="true"></div>
 </dialog>
 
+<dialog id="notifyDialog">
+  <form method="dialog" id="notifyForm">
+    <div class="notifyPip" id="notifyPip" data-pip="welcoming"></div>
+    <h2>notifications</h2>
+    <p id="notifyStatus" role="status">checking this device…</p>
+    <p><button type="button" id="notifyToggle" class="primary" hidden></button></p>
+    <fieldset id="notifyPrefs" hidden>
+      <legend>tell me about</legend>
+      <label class="check"><input type="checkbox" id="prefPosts"> new posts from friends</label>
+      <label class="check"><input type="checkbox" id="prefLikes"> loves on my posts</label>
+      <label class="check"><input type="checkbox" id="prefComments"> comments on my posts</label>
+    </fieldset>
+    <p id="notifyError" role="alert"></p>
+    <menu>
+      <button type="button" id="notifyTest" class="ghost" hidden>send a test</button>
+      <button type="button" id="notifyClose" class="ghost">close</button>
+    </menu>
+  </form>
+</dialog>
+
 <dialog id="composeDialog">
   <form id="uploadForm">
+    <div class="uploadPip" id="uploadPip" data-pip="happy"></div>
     <h2>new post</h2>
     <label for="file" id="dropLabel">
       <svg class="ico big"><use href="#i-upload"/></svg>
@@ -203,16 +243,21 @@
         </div>
       </div>
     </header>
-    <button class="postMedia loading" type="button" aria-label="open">
-      <img decoding="async" alt="">
-      <video muted loop playsinline preload="metadata" hidden></video>
-      <span class="playBadge" hidden><svg class="ico"><use href="#i-play"/></svg></span>
-      <span class="mediaFail">
-        <svg class="ico big"><use href="#i-image"/></svg>
-        <b>couldn't load this one</b>
-        <i><svg class="ico"><use href="#i-retry"/></svg>tap to retry</i>
-      </span>
-    </button>
+    <div class="mediaFrame">
+      <button class="postMedia loading" type="button" aria-label="open">
+        <img decoding="async" alt="">
+        <video muted loop playsinline preload="metadata" hidden></video>
+        <span class="mediaFail">
+          <svg class="ico big"><use href="#i-image"/></svg>
+          <b>couldn't load this one</b>
+          <i><svg class="ico"><use href="#i-retry"/></svg>tap to retry</i>
+        </span>
+      </button>
+      <button class="soundBadge" type="button" aria-pressed="false" aria-label="turn sound on for all videos" hidden>
+        <svg class="ico icoMuted"><use href="#i-volume-off"/></svg>
+        <svg class="ico icoLoud"><use href="#i-volume-on"/></svg>
+      </button>
+    </div>
     <div class="postActions">
       <button class="loveBtn" type="button" aria-pressed="false" aria-label="love">
         <svg class="ico heart"><use href="#i-heart"/></svg>
@@ -222,6 +267,7 @@
         <svg class="ico"><use href="#i-comment"/></svg>
         <output class="commentCount">0</output>
       </button>
+      <button class="shareBtn" type="button" aria-label="share this post"><svg class="ico"><use href="#i-share"/></svg></button>
     </div>
     <p class="caption"></p>
     <section class="commentSection" hidden>

@@ -1,10 +1,12 @@
-# deb452
+# OurPhoto
 
-A private, friends-only photo & video wall. Plain HTML + a sliver of CSS, no
-framework, no color besides `#deb452`. Everything it uses is on a free tier: **Cloudflare Pages**
-(hosting + edge functions), **D1** (SQLite — stores the media itself, in
-chunks), **KV** (rate-limit counters), and **ntfy.sh** (public, free,
-fire-and-forget push — no account needed).
+A private, friends-only photo & video wall with a penguin named Pip. Plain HTML, a sliver of
+CSS and vanilla JavaScript, with the accent colour `#deb452`. Everything runs on free tiers:
+**Cloudflare Pages** (hosting + edge functions), **D1** (SQLite, stores the media itself in
+chunks) and **KV** (login throttling only). Notifications use standard **Web Push** (VAPID),
+with no third-party service and no account anywhere.
+
+Production origin: **https://ourphoto.pages.dev**
 
 ## Features
 
@@ -39,42 +41,70 @@ fire-and-forget push — no account needed).
   50-subrequests-per-invocation cap) and piping them through one continuous
   `DecompressionStream`, so nothing huge is ever held in memory server-side.
 
-## One-time setup
+## Moving to ourphoto.pages.dev (dashboard checklist)
+
+The code now points at `ourphoto.pages.dev`, but a Pages project name can't be created from code.
+Do this once in the Cloudflare dashboard:
+
+1. **Workers & Pages → Create → Pages → Direct Upload**, name the project exactly `ourphoto`.
+   (A Pages project can't be renamed, so this is a new project. `deb452` stays as it is.)
+2. In the new project open **Settings → Functions** and add the *same* bindings you have on `deb452`:
+   - D1 database binding named `DB`, pointing at your **existing** `deb452` database. Do not create a
+     new database; the database *name* stays `deb452` on purpose, because that is where all your
+     users, posts and chunks live. Both projects can bind it at the same time.
+   - KV namespace binding named `RATE_LIMIT` (the same namespace is fine).
+3. **Settings → Environment variables**: add `SESSION_SECRET` and `INVITE_CODE` (secrets). Optional:
+   `ALLOWED_COUNTRIES` (default `IN`), `ADMIN_USERS`. Reusing the old `SESSION_SECRET` is fine, but
+   cookies are per-domain so everyone signs in once on the new address.
+4. In the GitHub repo, the existing `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets keep working.
+   Push to `main`: the workflow runs the tests, builds, and deploys with `--project-name=ourphoto`.
+5. Open `https://ourphoto.pages.dev`, sign in, then open `/api/health` to confirm the database was
+   healed and your 70 old posts are listed.
+6. When you are happy, you can leave the old `deb452` project running or delete it. Nothing in the code
+   refers to it any more. Invite links and share links always use `https://ourphoto.pages.dev`.
+
+## Setup from scratch
 
 ```bash
 npm install -g wrangler
 wrangler login
-
-# storage
 wrangler d1 create deb452                 # copy the database_id into wrangler.toml
-wrangler kv namespace create RATE_LIMIT    # copy the id into wrangler.toml
+wrangler kv namespace create RATE_LIMIT   # copy the id into wrangler.toml
 wrangler d1 execute deb452 --remote --file=./schema.sql
 
-# secrets (Pages → your project → Settings → Environment variables, or:)
 wrangler pages secret put SESSION_SECRET   # any long random string
 wrangler pages secret put INVITE_CODE      # the code your friends register with
-wrangler pages secret put NTFY_TOPIC       # a random string, e.g. deb452-xk2p9q
 ```
 
-Then update the `ntfy-topic` `<meta>` tag in `index.html` to match `NTFY_TOPIC`.
+**Country access gate.** `functions/_middleware.js` only lets through requests Cloudflare tags as
+coming from India (`request.cf.country === "IN"`); everything else gets a plain 403 before any database
+call runs. It is a blunt scanner filter, not real security. Add countries without a redeploy with
+`ALLOWED_COUNTRIES` (e.g. `IN,AE,US`).
 
-**Country access gate.** `functions/_middleware.js` only lets through requests
-Cloudflare tags as coming from India (`request.cf.country === "IN"`) —
-everything else gets a plain 403, before any database or KV call runs. This
-is a blunt attack-surface reducer, not real security: Cloudflare's geo-IP
-isn't perfect, and anyone (bot or friend) can appear to be in India with a
-VPN. It mainly just keeps out the bulk of untargeted scanner traffic that
-never routes through India. If a friend will be travelling, add their
-country without a code change or redeploy:
+**Schema changes** are applied automatically and cover every historical shape of this database.
+`functions/api/_lib/schema.js` creates missing tables, adds missing columns, copies legacy
+`size`/`manifest_hash` values, migrates the very first single-BLOB upload format into chunks, rebuilds
+`media` if an old `status` CHECK blocks `'complete'`, and renames `comments.body` to `text`. Chunk writes
+(`functions/api/_lib/chunks.js`) work whether or not the live `media_chunks` table still has its old
+`NOT NULL size` column. That mismatch is what produced `NOT NULL constraint failed: media_chunks.size`.
+Nothing is dropped from `media`, `media_chunks` or `users`. Open `/api/health` while signed in to see what
+ran, the live columns and post counts by status.
 
-```bash
-wrangler pages secret put ALLOWED_COUNTRIES   # e.g. "IN,AE,US" — comma-separated ISO codes
-```
+## Notifications
 
-(A plain env var works too, not just a secret — it isn't sensitive. It
-defaults to `IN` if never set.)
+Notifications are real Web Push: the server encrypts each message (RFC 8291) and signs it with a VAPID
+key, and the service worker shows it. The VAPID key pair is created on first use and kept in the
+`settings` table, or you can provide `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_JWK` as environment variables.
 
-**Schema changes** are applied automatically, and cover every historical shape this schema has ever had: `functions/api/_lib/schema.js` creates any missing tables, adds any missing `media`/`users` columns, copies legacy `size`/`manifest_hash` values across, migrates the very first (pre-chunking, single-BLOB) upload format into the current chunked one, rebuilds the `media` table if an older `status` CHECK constraint is blocking `'complete'`, and normalises old status values. Open `/api/health` while signed in to see what it did, the live column list, and a count of posts by status. `schema.sql` stays the reference for a fresh database.
+- Turn them on from the bell in the header. Members choose which events they want: new posts, loves
+  on their posts, comments on their posts.
+- If OurPhoto is open on screen, the message appears inside the app instead of as a system notification.
+- Notifications carry the OurPhoto icon and a monochrome badge. Tapping one opens the post; the
+  **Love it** action adds a love without opening the app and never removes one.
+- **Platform reality:** Android Chrome and Firefox work in the browser and as an installed PWA. iPhone and
+  iPad only deliver web push to an app that was added to the Home Screen (iOS 16.4+). The settings dialog
+  says so instead of pretending. Push only reaches endpoints on Google, Mozilla, Apple and Microsoft push
+  services; anything else is refused.
 
 ## Connecting GitHub
 
@@ -97,12 +127,12 @@ This is almost always one of two things:
    binding \"DB\"..."}`. Check Pages → your project → Settings → Functions →
    check **D1 database bindings** (name must be `DB`), **KV namespace
    bindings** (name must be `RATE_LIMIT`), and **Environment variables →
-   secrets** (`SESSION_SECRET`, `INVITE_CODE`, `NTFY_TOPIC`).
+   secrets** (`SESSION_SECRET`, `INVITE_CODE`).
 2. **A real bug.** Every route is wrapped in `safe()`, so an uncaught
    exception now comes back as a 500 with a message instead of Cloudflare's
    generic error page, and is also logged — check **Pages → your project →
    Functions → Logs** (or `wrangler pages deployment tail`) for the
-   `console.error('deb452 error: ...')` line with the actual stack trace.
+   `console.error('ourphoto error: ...')` line with the actual stack trace.
 
 If you're still seeing the raw, unhelpful Cloudflare error page rather than
 JSON, you're likely running an older deployment from before `safe()` was
@@ -143,3 +173,23 @@ added — push again so the new functions go live.
   just sit there, invisible in the feed (feed only shows `status='ready'`).
   Harmless, but a scheduled Cron Trigger that deletes `pending` rows older
   than a day would be a tidy future addition.
+
+## Tests
+
+```bash
+npm test                       # 50 unit and integration tests (Node 22)
+```
+
+These run the real Pages Functions and middleware against SQLite, including your exact production table
+shapes, the RFC 8291 push test vector, and the service worker in a sandbox. A browser end-to-end test
+(Playwright, real uploads, sound toggle, skeletons, strict CSP) lives in `test/e2e/`.
+
+## Not built yet
+
+Be aware of what this version does **not** do, so nothing surprises you:
+
+- Photos are stored and served as uploaded (gzip, lossless). There are no resized WebP/AVIF copies, no
+  `srcset`, and no video re-encoding yet, so storage is not reduced and feeds download full-size images.
+- Legacy videos stream without HTTP Range support, so seeking works in Chrome but is limited in Safari.
+- There is no IndexedDB metadata cache or LRU media cache; the service worker caches the app shell and icons only.
+- The layout is the mobile layout scaled up; there is no desktop sidebar yet.

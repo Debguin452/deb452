@@ -1,4 +1,4 @@
-name = "deb452"
+name = "ourphoto"
 compatibility_date = "2026-11-01"
 pages_build_output_dir = "."
 
@@ -15,4 +15,4 @@ id = "0230ad7b4f8c4777b8e9912c0bc78ff2"
 # or with: npx wrangler pages secret put SESSION_SECRET
 #   SESSION_SECRET  — long random string, signs session cookies
 #   INVITE_CODE     — the code your friends need to register
-#   NTFY_TOPIC      — a random, hard-to-guess topic name for ntfy.sh notifications
+#   ADMIN_USERS     — optional, comma-separated usernames allowed to manage any post

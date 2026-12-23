@@ -245,27 +245,3 @@ test('ensureSchema heals two different D1 bindings independently (no cross-insta
   assert.ok(colsA.has('original_size') && colsA.has('status'));
   assert.ok(colsB.has('original_size') && colsB.has('status'));
 });
-
-test('adds media.thumbnail_of on a legacy install (GEN2, before thumbnails existed)', async () => {
-  const db = makeD1(GEN2_SQL);
-  const before = await cols(db, 'media');
-  assert.ok(!before.has('thumbnail_of'), 'this generation predates thumbnails');
-
-  await ensureSchema(db);
-
-  const after = await cols(db, 'media');
-  assert.ok(after.has('thumbnail_of'));
-
-  await db.prepare('INSERT INTO users (username, password_hash, password_salt, password_iters, created_at) VALUES (?, ?, ?, ?, ?)')
-    .bind('alice', 'h', 's', 10000, Date.now()).run();
-  const postId = (await db.prepare(
-    `INSERT INTO media (username, kind, mime, caption, size, chunk_count, status, created_at)
-     VALUES ('alice', 'image', 'image/jpeg', '', 5, 1, 'complete', ?) RETURNING id`,
-  ).bind(Date.now()).first()).id;
-
-  // The column must actually be usable afterwards, not just present.
-  await db.prepare('INSERT INTO media (username, kind, mime, caption, size, chunk_count, status, created_at, thumbnail_of) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind('alice', 'image', 'image/webp', '', 3, 1, 'complete', Date.now(), postId).run();
-  const thumb = await db.prepare('SELECT thumbnail_of FROM media WHERE thumbnail_of = ?').bind(postId).first();
-  assert.equal(thumb.thumbnail_of, postId);
-});

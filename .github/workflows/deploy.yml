@@ -18,10 +18,13 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - run: npm ci
+
+      - name: tests
+        run: npm test
 
       - name: build (minify + precompress)
         run: npm run build
@@ -38,4 +41,4 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist --project-name=deb452 --commit-dirty=true
+          command: pages deploy dist --project-name=ourphoto --commit-dirty=true

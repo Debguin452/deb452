@@ -1,6 +1,7 @@
 import { enforceRateLimit } from './_lib/ratelimit.js';
 import { getUser, json } from './_lib/auth.js';
 import { safe } from './_lib/safe.js';
+import { canonicalOrigin } from './_lib/origin.js';
 
 // One shared link for the whole wall — not a unique code per friend, no new
 // table, nothing to expire or track. It just carries the same INVITE_CODE
@@ -18,6 +19,6 @@ export const onRequestGet = safe(async ({ request, env }) => {
     return json({ error: 'INVITE_CODE is not set for this environment — add it under Settings → Environment variables.' }, { status: 500 });
   }
 
-  const link = `${new URL(request.url).origin}/?invite=${encodeURIComponent(env.INVITE_CODE)}`;
+  const link = `${canonicalOrigin(request)}/?invite=${encodeURIComponent(env.INVITE_CODE)}`;
   return json({ link });
 });

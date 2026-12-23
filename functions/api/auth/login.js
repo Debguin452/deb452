@@ -14,7 +14,10 @@ export const onRequestPost = safe(async ({ request, env }) => {
   const row = await env.DB.prepare('SELECT password_hash, password_salt, password_iters FROM users WHERE username = ?')
     .bind(username)
     .first();
-  if (!row) return json({ error: 'invalid credentials' }, { status: 401 });
+  if (!row) {
+    await verifyPassword(body.password, '0'.repeat(64), '0'.repeat(32));
+    return json({ error: 'invalid credentials' }, { status: 401 });
+  }
 
   const ok = await verifyPassword(body.password, row.password_hash, row.password_salt, row.password_iters);
   if (!ok) return json({ error: 'invalid credentials' }, { status: 401 });

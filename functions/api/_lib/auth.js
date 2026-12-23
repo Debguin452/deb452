@@ -19,6 +19,13 @@ function fromHex(hex) {
 // again later without breaking verification for existing accounts.
 export const PBKDF2_ITERATIONS = 10_000;
 
+export function safeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 export async function hashPassword(password, saltHex, iterations = PBKDF2_ITERATIONS) {
   const salt = saltHex ? fromHex(saltHex) : crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
@@ -71,7 +78,7 @@ export async function getUser(request, env) {
   if (parts.length !== 3) return null;
   const [username, expires, sig] = parts;
   const expected = await hmac(env.SESSION_SECRET, `${username}.${expires}`);
-  if (expected !== sig) return null;
+  if (!safeEqual(expected, sig)) return null;
   if (Date.now() > Number(expires)) return null;
   return username;
 }

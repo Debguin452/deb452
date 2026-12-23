@@ -38,11 +38,14 @@ async function main() {
   ensureDir(DIST);
 
   // 1. minify JS + CSS
-  await build({ entryPoints: ['app.js'], outfile: `${DIST}/app.js`, minify: true, format: 'esm', target: 'es2022' });
+  await build({ entryPoints: ['app.js'], outfile: `${DIST}/app.js`, bundle: true, minify: true, format: 'esm', target: 'es2022' });
   await build({ entryPoints: ['style.css'], outfile: `${DIST}/style.css`, minify: true });
 
   // 2. copy everything else as-is (functions run on the edge, not through esbuild)
-  copyTree('.', DIST, ['node_modules', DIST, '.git', '.github', 'app.js', 'style.css']);
+  copyTree('.', DIST, ['node_modules', DIST, '.git', '.github', 'app.js', 'style.css', 'js', 'test', 'schema.sql', 'migrations', 'README.md', 'build.mjs', 'package.json', 'package-lock.json', 'wrangler.toml', 'functions']);
+
+  const swPath = `${DIST}/sw.js`;
+  writeFileSync(swPath, readFileSync(swPath, 'utf8').replace('__BUILD__', VERSION));
 
   // 3. stamp the build version into the HTML so friends can see what's live
   const indexPath = `${DIST}/index.html`;
