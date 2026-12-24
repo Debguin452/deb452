@@ -48,6 +48,14 @@ export const currentSchemaSql = schemaSql;
 // in functions/api/_lib/schema.js against real past shapes.
 export function makeD1(bootstrapSql = schemaSql) {
   const db = new DatabaseSync(':memory:');
+  // Node's node:sqlite turns foreign_keys ON by default; real Cloudflare D1
+  // does not enforce FK constraints unless a query explicitly does `PRAGMA
+  // foreign_keys = ON` (this app never does). Without this, media_chunks'
+  // `REFERENCES media(id)` would reject a sharded chunk row in this mock —
+  // its parent media row only really exists in the primary shard's
+  // database, not in a secondary shard's (mostly-empty) `media` table —
+  // even though the equivalent insert is fine against real D1.
+  db.exec('PRAGMA foreign_keys = OFF');
   if (bootstrapSql) db.exec(bootstrapSql);
   return {
     _raw: db,

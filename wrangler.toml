@@ -7,6 +7,18 @@ binding = "DB"
 database_name = "deb452"
 database_id = "8e01231f-ec85-4f17-9635-bd22fbaf2eac"
 
+# Second D1 database, used as an extra shard for media storage so the app
+# isn't capped by one database's Free-plan 500MB limit (or its daily
+# read/write quota) — see functions/api/_lib/shards.js. NOTE: binding is
+# "DB2" here, not "DB" as originally given — "DB" is already taken by the
+# primary database above, and binding names must be unique per project, so
+# the literal snippet as supplied can't work. database_name/database_id are
+# exactly as given.
+[[d1_databases]]
+binding = "DB2"
+database_name = "db2"
+database_id = "8a2252c4-8577-496a-ac0c-8d3de3cb48b7"
+
 [[kv_namespaces]]
 binding = "RATE_LIMIT"
 id = "0230ad7b4f8c4777b8e9912c0bc78ff2"

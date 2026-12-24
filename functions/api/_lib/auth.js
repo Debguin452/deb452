@@ -61,6 +61,18 @@ export async function createSessionCookie(env, username, days = 30) {
   return `session=${encodeURIComponent(value)}; ${secure}HttpOnly; SameSite=Lax; Path=/; Max-Age=${days * 86400}`;
 }
 
+// The invite "code" people actually share is never the literal INVITE_CODE
+// env var — it's a long HMAC-SHA256 token derived from it (keyed with
+// SESSION_SECRET, another secret only this server knows). A shared invite
+// link therefore never carries the configured secret itself: anyone who
+// sees the link only ever sees this derived token, which can't be reversed
+// back into INVITE_CODE. Rotating either SESSION_SECRET or INVITE_CODE
+// naturally invalidates every previously-shared link/token, which is the
+// desired behavior, not a bug.
+export async function inviteToken(env) {
+  return hmac(env.SESSION_SECRET, `invite:${env.INVITE_CODE}`);
+}
+
 export function clearSessionCookie() {
   return 'session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0';
 }

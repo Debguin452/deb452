@@ -1,6 +1,7 @@
 import { enforceRateLimit } from '../_lib/ratelimit.js';
 import { getUser, json } from '../_lib/auth.js';
 import { safe } from '../_lib/safe.js';
+import { pickShard } from '../_lib/shards.js';
 
 // 1.5MB keeps each chunk safely under D1's 2,000,000-byte row cap with room
 // to spare, while keeping the chunk count (and therefore batch-query count
@@ -31,11 +32,15 @@ export const onRequestPost = safe(async ({ request, env }) => {
   // ceiling on the Free plan, even when batching reads on download.
   if (chunkCount > 2000) return json({ error: 'file too fragmented, try a smaller file' }, { status: 413 });
 
+  // Picks a fresh shard round-robin — this is what actually spreads new
+  // chunk storage across every configured D1 database. See _lib/shards.js.
+  const shard = await pickShard(env);
+
   const createdAt = Date.now();
   const result = await env.DB.prepare(
-    `INSERT INTO media (username, kind, mime, caption, original_size, chunk_size, chunk_count, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
-  ).bind(user, kind, mime, caption, originalSize, CHUNK_SIZE, chunkCount, createdAt).run();
+    `INSERT INTO media (username, kind, mime, caption, original_size, chunk_size, chunk_count, status, created_at, shard)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
+  ).bind(user, kind, mime, caption, originalSize, CHUNK_SIZE, chunkCount, createdAt, shard).run();
 
   return json({ mediaId: result.meta.last_row_id, chunkSize: CHUNK_SIZE, chunkCount });
 });

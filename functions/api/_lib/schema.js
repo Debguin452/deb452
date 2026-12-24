@@ -69,6 +69,11 @@ const MEDIA_COLUMNS = {
   manifest_sha256: 'TEXT',
   status: "TEXT NOT NULL DEFAULT 'complete'",
   created_at: 'INTEGER NOT NULL DEFAULT 0',
+  // Which bound D1 database (see _lib/shards.js) this post's media_chunks
+  // rows live in. Every pre-sharding post's chunks are in the primary `DB`
+  // binding, so that's the correct default for any row that predates this
+  // column, not just a placeholder.
+  shard: "TEXT NOT NULL DEFAULT 'DB'",
 };
 
 const LEGACY_STATUS_VALUES = ['ready', 'completed', 'done', 'uploaded'];
@@ -301,6 +306,15 @@ async function heal(db) {
 const SCHEMA_HEALTHY_KEY = '__schema_healthy__';
 const SCHEMA_HEALTHY_TTL_SECONDS = 3600; // 1 hour
 
+// Scoped per shard binding name so healing one D1 database (e.g. the
+// primary `DB`) can never mark a *different* shard database (e.g. `DB2`) as
+// already healthy — each physical database needs its own heal pass and its
+// own cache entry, even though they share the same schema and the same KV
+// namespace to cache in.
+function healthyKeyFor(shardName) {
+  return shardName ? `${SCHEMA_HEALTHY_KEY}:${shardName}` : SCHEMA_HEALTHY_KEY;
+}
+
 async function kvGet(kv, key) {
   if (!kv) return null;
   try {
@@ -317,10 +331,11 @@ async function kvPut(kv, key, value, opts) {
   } catch { /* best-effort cache — a miss here just means next request re-heals */ }
 }
 
-export async function ensureSchema(db, kv) {
+export async function ensureSchema(db, kv, shardName) {
   if (!pendingByDb.has(db)) {
+    const healthyKey = healthyKeyFor(shardName);
     pendingByDb.set(db, (async () => {
-      if (await kvGet(kv, SCHEMA_HEALTHY_KEY)) {
+      if (await kvGet(kv, healthyKey)) {
         report = { ok: true, actions: ['skipped — healed recently (cached)'], errors: [] };
         return;
       }
@@ -331,7 +346,7 @@ export async function ensureSchema(db, kv) {
         report.errors.push(String((err && err.message) || err));
       }
       if (report.ok && !report.errors.length) {
-        await kvPut(kv, SCHEMA_HEALTHY_KEY, '1', { expirationTtl: SCHEMA_HEALTHY_TTL_SECONDS });
+        await kvPut(kv, healthyKey, '1', { expirationTtl: SCHEMA_HEALTHY_TTL_SECONDS });
       }
     })());
   }

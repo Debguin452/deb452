@@ -245,3 +245,40 @@ test('ensureSchema heals two different D1 bindings independently (no cross-insta
   assert.ok(colsA.has('original_size') && colsA.has('status'));
   assert.ok(colsB.has('original_size') && colsB.has('status'));
 });
+
+test('adds media.shard on a legacy install, defaulting existing rows to the primary', async () => {
+  const db = makeD1(GEN1_SQL);
+  const before = await cols(db, 'media');
+  assert.ok(!before.has('shard'), 'this generation predates sharding');
+
+  await db.prepare('INSERT INTO users (username, password_hash, password_salt, created_at) VALUES (?, ?, ?, ?)')
+    .bind('alice', 'h', 's', Date.now()).run();
+  const postId = (await db.prepare(
+    `INSERT INTO media (username, kind, mime, bytes, created_at) VALUES ('alice', 'image', 'image/jpeg', ?, ?) RETURNING id`,
+  ).bind(new Uint8Array([1, 2, 3]), Date.now()).first()).id;
+
+  await ensureSchema(db);
+
+  const after = await cols(db, 'media');
+  assert.ok(after.has('shard'));
+  const row = await db.prepare('SELECT shard FROM media WHERE id = ?').bind(postId).first();
+  assert.equal(row.shard, 'DB', 'pre-sharding posts already have their chunks in the primary DB binding');
+});
+
+test('ensureSchema caches healthy status per shard name — healing one binding never masks another', async () => {
+  const dbA = makeD1(GEN1_SQL);
+  const dbB = makeD1(GEN1_SQL);
+  const kv = fakeKv();
+
+  await ensureSchema(dbA, kv, 'DB');
+  await ensureSchema(dbB, kv, 'DB2');
+
+  assert.ok(await kv.get('__schema_healthy__:DB'));
+  assert.ok(await kv.get('__schema_healthy__:DB2'));
+
+  // Both actually got healed, not just the first one with the second
+  // skipped because of a shared cache key.
+  const colsA = await cols(dbA, 'media');
+  const colsB = await cols(dbB, 'media');
+  assert.ok(colsA.has('shard') && colsB.has('shard'));
+});

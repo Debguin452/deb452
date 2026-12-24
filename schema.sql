@@ -36,7 +36,13 @@ CREATE TABLE IF NOT EXISTS media (
   chunk_count     INTEGER NOT NULL,
   manifest_sha256 TEXT,                   -- hash of the ordered per-chunk hashes; set on complete
   status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'complete', 'failed')),
-  created_at      INTEGER NOT NULL
+  created_at      INTEGER NOT NULL,
+  -- Which bound D1 database (see functions/api/_lib/shards.js) this post's
+  -- media_chunks rows live in — round-robin-assigned at upload time so chunk
+  -- storage spreads across every configured shard instead of being capped
+  -- by one database's Free-plan limits. Defaults to 'DB', the primary,
+  -- which is where every pre-sharding post's chunks already live.
+  shard           TEXT NOT NULL DEFAULT 'DB'
 );
 
 CREATE INDEX IF NOT EXISTS idx_media_ready_id ON media (id DESC);

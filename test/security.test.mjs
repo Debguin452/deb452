@@ -4,8 +4,9 @@ import { makeD1 } from './d1-mock.mjs';
 import { onRequest } from '../functions/_middleware.js';
 import { enforceRateLimit, resetRateLimits } from '../functions/api/_lib/ratelimit.js';
 import { onRequestPost as loginPost } from '../functions/api/auth/login.js';
+import { onRequestPost as registerPost } from '../functions/api/auth/register.js';
 import { onRequestGet as inviteGet } from '../functions/api/invite-link.js';
-import { createSessionCookie, hashPassword } from '../functions/api/_lib/auth.js';
+import { createSessionCookie, hashPassword, inviteToken } from '../functions/api/_lib/auth.js';
 
 function countingKv() {
   const store = new Map();
@@ -105,14 +106,42 @@ test('404s from the API do not count toward the scanner ban', async () => {
   assert.equal(after.status, 200);
 });
 
-test('invite links always use the canonical production origin on pages.dev hosts', async () => {
+test('invite links always use the canonical production origin on pages.dev hosts, and carry a derived token rather than the literal invite code', async () => {
   const db = makeD1();
   const env = { DB: db, RATE_LIMIT: countingKv(), SESSION_SECRET: 's', INVITE_CODE: 'hello world' };
   const { hash, salt } = await hashPassword('password123');
   await db.prepare('INSERT INTO users (username, password_hash, password_salt, password_iters, created_at) VALUES (?, ?, ?, 10000, 1)').bind('deb', hash, salt).run();
   const cookie = (await createSessionCookie(env, 'deb')).split(';')[0].split('=')[1];
+  const expectedToken = await inviteToken(env);
+  assert.match(expectedToken, /^[0-9a-f]{64}$/, 'a long, unguessable hash — not the human-set phrase');
   for (const host of ['deb452.pages.dev', 'preview.ourphoto.pages.dev', 'ourphoto.pages.dev']) {
     const res = await inviteGet({ request: new Request(`https://${host}/api/invite-link`, { headers: { cookie: `session=${cookie}` } }), env });
-    assert.equal((await res.json()).link, 'https://ourphoto.pages.dev/?invite=hello%20world');
+    const { link } = await res.json();
+    assert.equal(link, `https://ourphoto.pages.dev/?invite=${expectedToken}`);
+    assert.ok(!link.includes('hello'), 'the literal INVITE_CODE value must never appear in the link');
   }
+});
+
+test('registration accepts the derived invite token but rejects the literal INVITE_CODE value', async () => {
+  const db = makeD1();
+  const env = { DB: db, RATE_LIMIT: countingKv(), SESSION_SECRET: 's', INVITE_CODE: 'hello world' };
+
+  const literal = await registerPost({
+    request: new Request('https://ourphoto.pages.dev/api/auth/register', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'nope', password: 'password123', invite: 'hello world' }),
+    }),
+    env,
+  });
+  assert.equal(literal.status, 403, 'the raw configured phrase must no longer work as the invite code');
+
+  const token = await inviteToken(env);
+  const ok = await registerPost({
+    request: new Request('https://ourphoto.pages.dev/api/auth/register', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'newfriend', password: 'password123', invite: token }),
+    }),
+    env,
+  });
+  assert.equal(ok.status, 200);
 });

@@ -1,6 +1,7 @@
 import { enforceRateLimit } from '../_lib/ratelimit.js';
 import { getUser, json } from '../_lib/auth.js';
 import { safe } from '../_lib/safe.js';
+import { dbFor } from '../_lib/shards.js';
 
 const BATCH_ROWS = 6;
 const MAX_CAPTION = 280;
@@ -38,12 +39,15 @@ export const onRequestDelete = safe(async ({ request, env, params }) => {
   const id = Number(params.id);
   if (!Number.isInteger(id)) return json({ error: 'bad id' }, { status: 400 });
 
-  const owner = await env.DB.prepare('SELECT username FROM media WHERE id = ?').bind(id).first();
+  const owner = await env.DB.prepare('SELECT username, shard FROM media WHERE id = ?').bind(id).first();
   if (!owner) return json({ error: 'post not found' }, { status: 404 });
   if (owner.username !== user) return json({ error: 'not your post' }, { status: 403 });
 
+  const shardDb = dbFor(env, owner.shard);
+  await shardDb.batch([
+    shardDb.prepare('DELETE FROM media_chunks WHERE media_id = ?').bind(id),
+  ]);
   await env.DB.batch([
-    env.DB.prepare('DELETE FROM media_chunks WHERE media_id = ?').bind(id),
     env.DB.prepare('DELETE FROM reactions WHERE media_id = ?').bind(id),
     env.DB.prepare('DELETE FROM comments WHERE media_id = ?').bind(id),
     env.DB.prepare('DELETE FROM media WHERE id = ?').bind(id),
@@ -63,10 +67,11 @@ export const onRequestGet = safe(async ({ request, env, params }) => {
   if (!Number.isInteger(id)) return new Response('not found', { status: 404 });
 
   const media = await env.DB.prepare(
-    "SELECT mime, chunk_count FROM media WHERE id = ? AND status = 'complete'"
+    "SELECT mime, chunk_count, shard FROM media WHERE id = ? AND status = 'complete'"
   ).bind(id).first();
   if (!media) return new Response('not found', { status: 404 });
 
+  const shardDb = dbFor(env, media.shard);
   const ds = new DecompressionStream('gzip');
   const writer = ds.writable.getWriter();
   const reader = ds.readable.getReader();
@@ -75,7 +80,7 @@ export const onRequestGet = safe(async ({ request, env, params }) => {
     try {
       for (let start = 0; start < media.chunk_count; start += BATCH_ROWS) {
         const end = Math.min(start + BATCH_ROWS, media.chunk_count);
-        const { results } = await env.DB.prepare(
+        const { results } = await shardDb.prepare(
           'SELECT idx, bytes FROM media_chunks WHERE media_id = ? AND idx >= ? AND idx < ? ORDER BY idx'
         ).bind(id, start, end).all();
         for (const row of results) await writer.write(new Uint8Array(row.bytes));
