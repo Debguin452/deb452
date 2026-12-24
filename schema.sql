@@ -24,38 +24,62 @@ CREATE TABLE IF NOT EXISTS users (
 -- meaning no account ever hashed successfully — in which case it's safe to
 -- just re-run this whole file fresh instead.)
 
--- One row per uploaded photo/video. The actual bytes live in media_chunks.
+-- One row per uploaded photo/video. The actual bytes live in media_chunks,
+-- OR, when storage_media_id is set, in the chunks of the row it points to
+-- (deduplication: identical content reuses one copy of the binary data).
 CREATE TABLE IF NOT EXISTS media (
-  id              INTEGER PRIMARY KEY AUTOINCREMENT,
-  username        TEXT NOT NULL REFERENCES users(username),
-  kind            TEXT NOT NULL CHECK (kind IN ('image', 'video')),
-  mime            TEXT NOT NULL,
-  caption         TEXT NOT NULL DEFAULT '',
-  original_size   INTEGER NOT NULL,       -- exact byte size after decompression
-  chunk_size      INTEGER NOT NULL,
-  chunk_count     INTEGER NOT NULL,
-  manifest_sha256 TEXT,                   -- hash of the ordered per-chunk hashes; set on complete
-  status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'complete', 'failed')),
-  created_at      INTEGER NOT NULL,
-  -- Which bound D1 database (see functions/api/_lib/shards.js) this post's
-  -- media_chunks rows live in — round-robin-assigned at upload time so chunk
-  -- storage spreads across every configured shard instead of being capped
-  -- by one database's Free-plan limits. Defaults to 'DB', the primary,
-  -- which is where every pre-sharding post's chunks already live.
-  shard           TEXT NOT NULL DEFAULT 'DB'
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  username          TEXT NOT NULL REFERENCES users(username),
+  kind              TEXT NOT NULL CHECK (kind IN ('image', 'video')),
+  mime              TEXT NOT NULL,
+  caption           TEXT NOT NULL DEFAULT '',
+  original_size     INTEGER NOT NULL,       -- exact byte size of what was chunked (post-compression)
+  chunk_size        INTEGER NOT NULL,
+  chunk_count       INTEGER NOT NULL,
+  manifest_sha256   TEXT,                   -- hash of the ordered per-chunk hashes; set on complete
+  status            TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'complete', 'failed')),
+  created_at        INTEGER NOT NULL,
+  -- single storage/compression mechanism, settled at upload time:
+  content_sha256    TEXT,                   -- hash of the processed (pre-chunking) bytes; dedup key
+  storage_media_id  INTEGER REFERENCES media(id), -- non-null: this row's bytes live under that media_id instead
+  compression       TEXT NOT NULL DEFAULT 'gzip' CHECK (compression IN ('gzip', 'none')),
+  width             INTEGER,
+  height            INTEGER,
+  true_original_size INTEGER,               -- the real pre-compression file size, for reporting only
+  thumb_bytes       BLOB,                   -- small WebP thumbnail/poster, stored inline (no chunking needed)
+  thumb_mime        TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_media_ready_id ON media (id DESC);
 CREATE INDEX IF NOT EXISTS idx_media_user ON media (username);
+CREATE INDEX IF NOT EXISTS idx_media_content_hash ON media (content_sha256);
+CREATE INDEX IF NOT EXISTS idx_media_storage_ref ON media (storage_media_id);
 
--- Compressed (gzip) pieces of one media item's bytes, in order. Concatenating
--- bytes by idx ASC and running the result through one continuous gzip
--- DecompressionStream reproduces the original file exactly — lossless.
+-- Pieces of one media item's bytes, in order, compressed per the owning
+-- row's `compression` column ('gzip' or 'none' — WebP rarely shrinks under
+-- gzip, so it's skipped whenever it doesn't help). Concatenating bytes by
+-- idx ASC (and gunzipping, if compression = 'gzip') reproduces the
+-- processed file exactly — lossless relative to what was uploaded.
 CREATE TABLE IF NOT EXISTS media_chunks (
   media_id INTEGER NOT NULL REFERENCES media(id),
   idx      INTEGER NOT NULL,
   sha256   TEXT NOT NULL,
   bytes    BLOB NOT NULL,
+  size     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (media_id, idx)
+);
+
+-- Staging area for the legacy-image -> WebP migration (see
+-- functions/api/admin/migrate/*.js). New chunks land here first; only once
+-- they're fully uploaded AND hash-verified do they replace a row's real
+-- media_chunks, in one transaction — so a failed or interrupted migration
+-- never touches the original, still-serving storage.
+CREATE TABLE IF NOT EXISTS media_migration_staging (
+  media_id INTEGER NOT NULL REFERENCES media(id),
+  idx      INTEGER NOT NULL,
+  sha256   TEXT NOT NULL,
+  bytes    BLOB NOT NULL,
+  size     INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (media_id, idx)
 );
 

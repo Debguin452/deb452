@@ -89,6 +89,10 @@ function toFeedItem(row, stats) {
     loveCount: stats.loveCount[row.id] || 0,
     loved: stats.myLove.has(row.id),
     commentCount: stats.commentCount[row.id] || 0,
+    width: row.width ?? null,
+    height: row.height ?? null,
+    displaySize: row.original_size ?? null,
+    trueOriginalSize: row.true_original_size ?? null,
   };
 }
 
@@ -102,7 +106,7 @@ export async function chronologicalPage(env, user, { cursor, filterUser, filterM
   }
   if (cursor) { clauses.push('id < ?'); args.push(Number(cursor)); }
 
-  const sql = `SELECT id, username, kind, caption, created_at FROM media WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?`;
+  const sql = `SELECT id, username, kind, caption, created_at, width, height, original_size, true_original_size FROM media WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?`;
   const { results } = await env.DB.prepare(sql).bind(...args, PAGE_SIZE).all();
   if (!results.length) return { items: [], nextCursor: null };
 
@@ -123,7 +127,7 @@ export async function rankedPage(env, user, cursorRaw) {
     const clauses = ["status = 'complete'"];
     const args = [];
     if (nextBefore !== null) { clauses.push('id < ?'); args.push(nextBefore); }
-    const sql = `SELECT id, username, kind, caption, created_at FROM media WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?`;
+    const sql = `SELECT id, username, kind, caption, created_at, width, height, original_size, true_original_size FROM media WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?`;
     const { results } = await env.DB.prepare(sql).bind(...args, needed).all();
     freshRows = results;
     if (freshRows.length < needed) exhausted = true;
@@ -134,7 +138,7 @@ export async function rankedPage(env, user, cursorRaw) {
   if (pendingIds.length) {
     const placeholders = pendingIds.map(() => '?').join(',');
     const { results } = await env.DB.prepare(
-      `SELECT id, username, kind, caption, created_at FROM media WHERE id IN (${placeholders})`,
+      `SELECT id, username, kind, caption, created_at, width, height, original_size, true_original_size FROM media WHERE id IN (${placeholders})`,
     ).bind(...pendingIds).all();
     pendingRows = results;
   }
@@ -198,7 +202,7 @@ export const onRequestGet = safe(async ({ request, env }) => {
   if (singleId !== null) {
     const id = Number(singleId);
     if (!Number.isInteger(id)) return json({ error: 'bad id' }, { status: 400 });
-    const row = await env.DB.prepare("SELECT id, username, kind, caption, created_at FROM media WHERE id = ? AND status = 'complete'").bind(id).first();
+    const row = await env.DB.prepare("SELECT id, username, kind, caption, created_at, width, height, original_size, true_original_size FROM media WHERE id = ? AND status = 'complete'").bind(id).first();
     if (!row) return json({ error: 'post not found' }, { status: 404 });
     return json({ item: toFeedItem(row, await loadEngagementStats(env, user, [id])) });
   }

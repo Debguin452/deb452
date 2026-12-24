@@ -39,7 +39,7 @@ async function sha256Hex(bytes) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-// Mirrors app.js's losslessChunks(): the client always gzips the file
+// Mirrors app.js's chooseCompression(): the client gzips the file
 // stream before splitting it into chunks, and the download side (media/[id].js)
 // always gunzips the reassembled chunk stream back — so a test chunking raw,
 // uncompressed bytes would fail on download for reasons that have nothing to

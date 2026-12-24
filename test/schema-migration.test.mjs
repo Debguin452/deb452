@@ -189,6 +189,38 @@ test('rebuilds the media table when the status CHECK constraint is stale, so com
   assert.equal(completed.status, 'complete');
 });
 
+test('backfills media_chunks.size on a generation without that column, and defaults media.compression to gzip for pre-existing rows', async () => {
+  const db = makeD1(GEN3_BUGGY_SQL);
+  await db.prepare('INSERT INTO users (username, password_hash, password_salt, password_iters, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind('alice', 'h', 's', 10000, Date.now()).run();
+  const mediaId = (await db.prepare(
+    `INSERT INTO media (username, kind, mime, caption, original_size, chunk_size, chunk_count, status, created_at)
+     VALUES ('alice', 'image', 'image/jpeg', '', 5, 5, 1, 'ready', ?)`
+  ).bind(Date.now()).run()).meta.last_row_id;
+  // This generation's media_chunks table predates the `size` column —
+  // every row like this is what chunks.js's old dual-INSERT fallback used
+  // to exist for.
+  await db.prepare('INSERT INTO media_chunks (media_id, idx, sha256, bytes) VALUES (?, 0, ?, ?)')
+    .bind(mediaId, 'h', new Uint8Array([1, 2, 3, 4, 5])).run();
+
+  await ensureSchema(db);
+
+  const chunkCols = await cols(db, 'media_chunks');
+  assert.ok(chunkCols.has('size'));
+  const chunkRow = await db.prepare('SELECT size FROM media_chunks WHERE media_id = ? AND idx = 0').bind(mediaId).first();
+  assert.equal(chunkRow.size, 5, 'size should be backfilled from the real stored byte length');
+
+  const mediaCols = await cols(db, 'media');
+  assert.ok(mediaCols.has('compression'));
+  const mediaRow = await db.prepare('SELECT compression FROM media WHERE id = ?').bind(mediaId).first();
+  assert.equal(mediaRow.compression, 'gzip', 'every pre-existing row predates WebP+dedup and was always gzip-wrapped');
+
+  // The single INSERT shape in chunks.js (no more dual-path fallback) must
+  // now work against this healed table.
+  const { insertChunk } = await import('../functions/api/_lib/chunks.js');
+  await assert.doesNotReject(insertChunk(db, mediaId, 1, 'h2', new Uint8Array([9, 9])));
+});
+
 test('migrates comments.body -> text and drops reactions.emoji, so commenting and loving work on a legacy install', async () => {
   const db = makeD1(GEN2_SQL);
   const env = { DB: db, RATE_LIMIT: fakeKv(), SESSION_SECRET: 'test-secret' };
@@ -244,41 +276,4 @@ test('ensureSchema heals two different D1 bindings independently (no cross-insta
   const colsB = await cols(dbB, 'media');
   assert.ok(colsA.has('original_size') && colsA.has('status'));
   assert.ok(colsB.has('original_size') && colsB.has('status'));
-});
-
-test('adds media.shard on a legacy install, defaulting existing rows to the primary', async () => {
-  const db = makeD1(GEN1_SQL);
-  const before = await cols(db, 'media');
-  assert.ok(!before.has('shard'), 'this generation predates sharding');
-
-  await db.prepare('INSERT INTO users (username, password_hash, password_salt, created_at) VALUES (?, ?, ?, ?)')
-    .bind('alice', 'h', 's', Date.now()).run();
-  const postId = (await db.prepare(
-    `INSERT INTO media (username, kind, mime, bytes, created_at) VALUES ('alice', 'image', 'image/jpeg', ?, ?) RETURNING id`,
-  ).bind(new Uint8Array([1, 2, 3]), Date.now()).first()).id;
-
-  await ensureSchema(db);
-
-  const after = await cols(db, 'media');
-  assert.ok(after.has('shard'));
-  const row = await db.prepare('SELECT shard FROM media WHERE id = ?').bind(postId).first();
-  assert.equal(row.shard, 'DB', 'pre-sharding posts already have their chunks in the primary DB binding');
-});
-
-test('ensureSchema caches healthy status per shard name — healing one binding never masks another', async () => {
-  const dbA = makeD1(GEN1_SQL);
-  const dbB = makeD1(GEN1_SQL);
-  const kv = fakeKv();
-
-  await ensureSchema(dbA, kv, 'DB');
-  await ensureSchema(dbB, kv, 'DB2');
-
-  assert.ok(await kv.get('__schema_healthy__:DB'));
-  assert.ok(await kv.get('__schema_healthy__:DB2'));
-
-  // Both actually got healed, not just the first one with the second
-  // skipped because of a shared cache key.
-  const colsA = await cols(dbA, 'media');
-  const colsB = await cols(dbB, 'media');
-  assert.ok(colsA.has('shard') && colsB.has('shard'));
 });

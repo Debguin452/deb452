@@ -11,7 +11,15 @@ const MEDIA_CREATE_SQL = `CREATE TABLE IF NOT EXISTS media (
     chunk_count INTEGER NOT NULL,
     manifest_sha256 TEXT,
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'complete', 'failed')),
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    content_sha256 TEXT,
+    storage_media_id INTEGER REFERENCES media(id),
+    compression TEXT NOT NULL DEFAULT 'gzip' CHECK (compression IN ('gzip', 'none')),
+    width INTEGER,
+    height INTEGER,
+    true_original_size INTEGER,
+    thumb_bytes BLOB,
+    thumb_mime TEXT
   )`;
 
 const CREATE = [
@@ -43,6 +51,14 @@ const CREATE = [
     text TEXT NOT NULL,
     created_at INTEGER NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS media_migration_staging (
+    media_id INTEGER NOT NULL REFERENCES media(id),
+    idx INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    bytes BLOB NOT NULL,
+    size INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (media_id, idx)
+  )`,
   `CREATE TABLE IF NOT EXISTS guestbook (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -69,12 +85,24 @@ const MEDIA_COLUMNS = {
   manifest_sha256: 'TEXT',
   status: "TEXT NOT NULL DEFAULT 'complete'",
   created_at: 'INTEGER NOT NULL DEFAULT 0',
-  // Which bound D1 database (see _lib/shards.js) this post's media_chunks
-  // rows live in. Every pre-sharding post's chunks are in the primary `DB`
-  // binding, so that's the correct default for any row that predates this
-  // column, not just a placeholder.
-  shard: "TEXT NOT NULL DEFAULT 'DB'",
+  // Single consolidated storage/compression mechanism (see schema.sql):
+  content_sha256: 'TEXT',
+  storage_media_id: 'INTEGER',
+  // Every row that predates this column was always gzip-wrapped (that was
+  // the only mechanism that ever existed) — 'gzip' is the correct default
+  // for existing data, not a guess.
+  compression: "TEXT NOT NULL DEFAULT 'gzip'",
+  width: 'INTEGER',
+  height: 'INTEGER',
+  true_original_size: 'INTEGER',
+  thumb_bytes: 'BLOB',
+  thumb_mime: 'TEXT',
 };
+
+const MEDIA_INDEXES = [
+  'CREATE INDEX IF NOT EXISTS idx_media_content_hash ON media (content_sha256)',
+  'CREATE INDEX IF NOT EXISTS idx_media_storage_ref ON media (storage_media_id)',
+];
 
 const LEGACY_STATUS_VALUES = ['ready', 'completed', 'done', 'uploaded'];
 
@@ -217,9 +245,14 @@ async function rebuildMediaTable(db) {
   await db.prepare('ALTER TABLE media RENAME TO media__rebuild_old').run();
   await db.prepare(MEDIA_CREATE_SQL).run();
 
+  // Every column referenced below (content_sha256 and on) was already
+  // ALTERed onto the old table earlier in this same heal() pass — see the
+  // MEDIA_COLUMNS loop above, which always runs first — so this rebuild
+  // never has to guess at or drop that data.
   const statusCase = `CASE WHEN old.status IN (${LEGACY_STATUS_VALUES.map((v) => `'${v}'`).join(', ')}) THEN 'complete' ELSE old.status END`;
   await db.prepare(`
-    INSERT INTO media (id, username, kind, mime, caption, original_size, chunk_size, chunk_count, manifest_sha256, status, created_at)
+    INSERT INTO media (id, username, kind, mime, caption, original_size, chunk_size, chunk_count, manifest_sha256, status, created_at,
+                        content_sha256, storage_media_id, compression, width, height, true_original_size, thumb_bytes, thumb_mime)
     SELECT old.id, old.username, old.kind, old.mime,
            COALESCE(old.caption, ''),
            COALESCE(old.original_size, 0),
@@ -227,7 +260,9 @@ async function rebuildMediaTable(db) {
            COALESCE(old.chunk_count, (SELECT COUNT(*) FROM media_chunks c WHERE c.media_id = old.id)),
            old.manifest_sha256,
            ${statusCase},
-           old.created_at
+           old.created_at,
+           old.content_sha256, old.storage_media_id, COALESCE(old.compression, 'gzip'),
+           old.width, old.height, old.true_original_size, old.thumb_bytes, old.thumb_mime
     FROM media__rebuild_old AS old
   `).run();
 
@@ -253,6 +288,18 @@ async function heal(db) {
       added.add(name);
     });
   }
+
+  // media_chunks.size: the one column chunks.js now always writes (see its
+  // header comment — no more dual INSERT paths). A table created before
+  // this column existed gets it added with a safe default, then backfilled
+  // from the actual stored bytes, so every row is correct, not just new ones.
+  const chunkCols = await columnsOf(db, 'media_chunks').catch(() => new Set());
+  if (chunkCols.size && !chunkCols.has('size')) {
+    await step('media_chunks.size', () => db.prepare('ALTER TABLE media_chunks ADD COLUMN size INTEGER NOT NULL DEFAULT 0').run());
+    await step('backfill media_chunks.size', () => db.prepare('UPDATE media_chunks SET size = length(bytes) WHERE size = 0').run());
+  }
+
+  await step('media indexes', () => db.batch(MEDIA_INDEXES.map((sql) => db.prepare(sql))));
 
   const commentCols = await columnsOf(db, 'comments').catch(() => new Set());
   if (commentCols.has('body') && !commentCols.has('text')) {
@@ -306,15 +353,6 @@ async function heal(db) {
 const SCHEMA_HEALTHY_KEY = '__schema_healthy__';
 const SCHEMA_HEALTHY_TTL_SECONDS = 3600; // 1 hour
 
-// Scoped per shard binding name so healing one D1 database (e.g. the
-// primary `DB`) can never mark a *different* shard database (e.g. `DB2`) as
-// already healthy — each physical database needs its own heal pass and its
-// own cache entry, even though they share the same schema and the same KV
-// namespace to cache in.
-function healthyKeyFor(shardName) {
-  return shardName ? `${SCHEMA_HEALTHY_KEY}:${shardName}` : SCHEMA_HEALTHY_KEY;
-}
-
 async function kvGet(kv, key) {
   if (!kv) return null;
   try {
@@ -331,11 +369,10 @@ async function kvPut(kv, key, value, opts) {
   } catch { /* best-effort cache — a miss here just means next request re-heals */ }
 }
 
-export async function ensureSchema(db, kv, shardName) {
+export async function ensureSchema(db, kv) {
   if (!pendingByDb.has(db)) {
-    const healthyKey = healthyKeyFor(shardName);
     pendingByDb.set(db, (async () => {
-      if (await kvGet(kv, healthyKey)) {
+      if (await kvGet(kv, SCHEMA_HEALTHY_KEY)) {
         report = { ok: true, actions: ['skipped — healed recently (cached)'], errors: [] };
         return;
       }
@@ -346,7 +383,7 @@ export async function ensureSchema(db, kv, shardName) {
         report.errors.push(String((err && err.message) || err));
       }
       if (report.ok && !report.errors.length) {
-        await kvPut(kv, healthyKey, '1', { expirationTtl: SCHEMA_HEALTHY_TTL_SECONDS });
+        await kvPut(kv, SCHEMA_HEALTHY_KEY, '1', { expirationTtl: SCHEMA_HEALTHY_TTL_SECONDS });
       }
     })());
   }

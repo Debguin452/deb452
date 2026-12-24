@@ -393,6 +393,10 @@ search { display: block; margin: 1rem; }
   user-select: none; -webkit-user-drag: none; -webkit-touch-callout: none;
 }
 .postMedia.loaded img, .postMedia.loaded video { opacity: 1; filter: none; scale: 1; }
+/* Blur-up: the tiny thumbnail shows immediately, softly blurred, then
+   sharpens into the full image once it's actually loaded (see wireMedia
+   in app.js) — smoother than a blank tile followed by a hard pop-in. */
+.postMedia.loaded.thumbPhase img { filter: blur(9px); scale: 1.02; }
 .postMedia.loading::before, .postMedia.broken::before {
   content: ""; position: absolute; inset: 0;
   background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--accent) 22%, transparent) 50%, transparent 70%);
@@ -441,6 +445,8 @@ search { display: block; margin: 1rem; }
 .caption { padding: .35rem 1rem 0; margin: 0; font-size: .93rem; }
 .caption:empty { display: none; }
 .caption .who { font-weight: 650; margin-inline-end: .4em; }
+.mediaDetails { padding: .15rem 1rem 0; margin: 0; font-size: .76rem; opacity: .55; }
+.mediaDetails[hidden] { display: none; }
 
 .commentSection { padding: .6rem 1rem 1rem; animation: rise .3s var(--ease) both; }
 .commentList { list-style: none; margin: 0 0 .6rem; padding: 0; display: grid; gap: .4rem; font-size: .88rem; }

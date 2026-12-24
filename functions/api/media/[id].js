@@ -1,7 +1,7 @@
 import { enforceRateLimit } from '../_lib/ratelimit.js';
 import { getUser, json } from '../_lib/auth.js';
 import { safe } from '../_lib/safe.js';
-import { dbFor } from '../_lib/shards.js';
+import { deleteMediaCascade } from '../_lib/dedup.js';
 
 const BATCH_ROWS = 6;
 const MAX_CAPTION = 280;
@@ -39,19 +39,13 @@ export const onRequestDelete = safe(async ({ request, env, params }) => {
   const id = Number(params.id);
   if (!Number.isInteger(id)) return json({ error: 'bad id' }, { status: 400 });
 
-  const owner = await env.DB.prepare('SELECT username, shard FROM media WHERE id = ?').bind(id).first();
+  const owner = await env.DB.prepare('SELECT username FROM media WHERE id = ?').bind(id).first();
   if (!owner) return json({ error: 'post not found' }, { status: 404 });
   if (owner.username !== user) return json({ error: 'not your post' }, { status: 403 });
 
-  const shardDb = dbFor(env, owner.shard);
-  await shardDb.batch([
-    shardDb.prepare('DELETE FROM media_chunks WHERE media_id = ?').bind(id),
-  ]);
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM reactions WHERE media_id = ?').bind(id),
-    env.DB.prepare('DELETE FROM comments WHERE media_id = ?').bind(id),
-    env.DB.prepare('DELETE FROM media WHERE id = ?').bind(id),
-  ]);
+  // Deleting a post never removes bytes another post (possibly another
+  // user's, via deduplication) still references — see dedup.js.
+  await deleteMediaCascade(env.DB, id);
 
   return json({ deleted: id });
 });
@@ -66,25 +60,62 @@ export const onRequestGet = safe(async ({ request, env, params }) => {
   const id = Number(params.id);
   if (!Number.isInteger(id)) return new Response('not found', { status: 404 });
 
-  const media = await env.DB.prepare(
-    "SELECT mime, chunk_count, shard FROM media WHERE id = ? AND status = 'complete'"
+  let media = await env.DB.prepare(
+    "SELECT mime, chunk_count, compression, storage_media_id FROM media WHERE id = ? AND status = 'complete'"
   ).bind(id).first();
   if (!media) return new Response('not found', { status: 404 });
 
-  const shardDb = dbFor(env, media.shard);
-  const ds = new DecompressionStream('gzip');
-  const writer = ds.writable.getWriter();
-  const reader = ds.readable.getReader();
+  // Deduplicated posts store no bytes of their own — read from whichever
+  // row's media_id actually owns the chunks. Those fields (chunk_count,
+  // compression, mime) must come from the OWNER, not this row's own copy:
+  // a legacy-image migration can change the owner's compression/chunk
+  // layout after a dedup reference was created, and the reference's stale
+  // copy would otherwise desync from what's actually stored.
+  const sourceId = media.storage_media_id || id;
+  if (media.storage_media_id) {
+    const owner = await env.DB.prepare('SELECT mime, chunk_count, compression FROM media WHERE id = ?').bind(sourceId).first();
+    if (!owner) return new Response('not found', { status: 404 });
+    media = owner;
+  }
+  const gzipped = media.compression === 'gzip';
+
+  const ds = gzipped ? new DecompressionStream('gzip') : null;
+  const writer = ds ? ds.writable.getWriter() : null;
+  const reader = ds ? ds.readable.getReader() : null;
+
+  const readChunks = (async function* () {
+    for (let start = 0; start < media.chunk_count; start += BATCH_ROWS) {
+      const end = Math.min(start + BATCH_ROWS, media.chunk_count);
+      const { results } = await env.DB.prepare(
+        'SELECT idx, bytes FROM media_chunks WHERE media_id = ? AND idx >= ? AND idx < ? ORDER BY idx'
+      ).bind(sourceId, start, end).all();
+      for (const row of results) yield new Uint8Array(row.bytes);
+    }
+  })();
+
+  if (!gzipped) {
+    // No secondary compression was applied (WebP usually doesn't shrink
+    // under gzip) — stream the stored bytes straight through.
+    const body = new ReadableStream({
+      async pull(controller) {
+        const { value, done } = await readChunks.next();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      },
+      async cancel() { await readChunks.return(); },
+    });
+    return new Response(body, {
+      headers: {
+        'content-type': media.mime,
+        'cache-control': 'private, max-age=31536000, immutable',
+        'x-content-type-options': 'nosniff',
+      },
+    });
+  }
 
   const pump = (async () => {
     try {
-      for (let start = 0; start < media.chunk_count; start += BATCH_ROWS) {
-        const end = Math.min(start + BATCH_ROWS, media.chunk_count);
-        const { results } = await shardDb.prepare(
-          'SELECT idx, bytes FROM media_chunks WHERE media_id = ? AND idx >= ? AND idx < ? ORDER BY idx'
-        ).bind(id, start, end).all();
-        for (const row of results) await writer.write(new Uint8Array(row.bytes));
-      }
+      for await (const bytes of readChunks) await writer.write(bytes);
       await writer.close();
     } catch (err) {
       console.error('ourphoto media pump error:', err && err.stack ? err.stack : err);

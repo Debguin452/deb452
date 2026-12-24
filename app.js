@@ -681,7 +681,7 @@ function wireSoundBadge(badge, video) {
   badge.setAttribute('aria-label', sound.on ? 'turn sound off for all videos' : 'turn sound on for all videos');
 }
 
-function wireMedia(media, el, src, kind, eager) {
+function wireMedia(media, el, src, kind, eager, thumbSrc) {
   const done = () => { media.classList.remove('loading', 'broken'); media.classList.add('loaded'); };
   const fail = () => { media.classList.remove('loading', 'loaded'); media.classList.add('broken'); };
   el.addEventListener(kind === 'video' ? 'loadeddata' : 'load', done);
@@ -689,8 +689,30 @@ function wireMedia(media, el, src, kind, eager) {
   el.addEventListener('contextmenu', (e) => e.preventDefault());
   el.addEventListener('dragstart', (e) => e.preventDefault());
   if (kind !== 'video' && !eager) el.loading = 'lazy';
-  el.src = src;
-  if (kind === 'video') { el.muted = !sound.on; playObserver.observe(el); }
+
+  if (kind === 'video') {
+    // Instant, standard, zero extra work: the poster shows while the
+    // actual (often much larger) video streams in.
+    if (thumbSrc) el.poster = thumbSrc;
+    el.src = src;
+    el.muted = !sound.on; playObserver.observe(el);
+  } else if (thumbSrc) {
+    // Blur-up: a tiny, already-fetched-fast WebP thumbnail shows first and
+    // sharpens into the full image once it's actually ready — smooth on a
+    // slow connection instead of a blank tile followed by a hard pop-in.
+    media.classList.add('thumbPhase');
+    const thumbImg = new Image();
+    thumbImg.onload = () => { el.src = thumbSrc; };
+    thumbImg.onerror = () => {}; // no thumbnail available — full image still loads normally below
+    thumbImg.src = thumbSrc;
+    const full = new Image();
+    full.onload = () => { el.src = src; media.classList.remove('thumbPhase'); };
+    full.onerror = () => { el.src = src; media.classList.remove('thumbPhase'); }; // lets el's own 'error' listener handle it
+    full.src = src;
+  } else {
+    el.src = src;
+  }
+
   media._retry = () => {
     media.classList.remove('broken');
     media.classList.add('loading');
@@ -710,16 +732,17 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
   const img = node.querySelector('img');
   const video = node.querySelector('video');
   const src = `/api/media/${item.id}`;
+  const thumbSrc = `/api/media/${item.id}/thumb`;
   if (item.kind === 'video') {
     video.hidden = false;
     img.remove();
-    wireMedia(media, video, src, 'video', eager);
+    wireMedia(media, video, src, 'video', eager, thumbSrc);
     wireSoundBadge(node.querySelector('.soundBadge'), video);
   } else {
     video.remove();
     node.querySelector('.soundBadge').remove();
     img.alt = item.caption || `photo from ${item.user}`;
-    wireMedia(media, img, src, 'image', eager);
+    wireMedia(media, img, src, 'image', eager, thumbSrc);
   }
 
   const who = node.querySelector('.who');
@@ -733,6 +756,10 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
   const caption = node.querySelector('.caption');
   article.dataset.user = item.user;
   renderCaption(caption, item.user, item.caption || '');
+
+  const details = node.querySelector('.mediaDetails');
+  const detailText = formatMediaDetails(item);
+  if (detailText) { details.textContent = detailText; details.hidden = false; }
 
   const postMenu = node.querySelector('.postMenu');
   if (item.user === me) {
@@ -975,6 +1002,29 @@ async function deletePost(id, article) {
   }
 }
 
+function formatBytes(n) {
+  if (!Number.isFinite(n) || n <= 0) return null;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// Per-post detail line: dimensions, how much smaller the stored copy is
+// than the original, and stored size — only the parts we actually have.
+function formatMediaDetails(item) {
+  const parts = [];
+  if (item.width && item.height) parts.push(`${item.width}\u00d7${item.height}`);
+  const stored = formatBytes(item.displaySize);
+  const original = formatBytes(item.trueOriginalSize);
+  if (stored && original && item.trueOriginalSize > item.displaySize) {
+    const pct = Math.round((1 - item.displaySize / item.trueOriginalSize) * 100);
+    parts.push(`${stored} (${pct}% smaller than the ${original} original)`);
+  } else if (stored) {
+    parts.push(stored);
+  }
+  return parts.join(' \u00b7 ');
+}
+
 function relTime(ts) {
   const s = Math.max(1, Math.floor((Date.now() - ts) / 1000));
   const units = [[31536000, 'y'], [2592000, 'mo'], [86400, 'd'], [3600, 'h'], [60, 'm']];
@@ -1140,8 +1190,11 @@ async function sha256Hex(bytes) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function losslessChunks(file) {
-  const reader = file.stream().pipeThrough(new CompressionStream('gzip')).getReader();
+// Splits a byte stream into CHUNK_SIZE pieces, losslessly. Used both
+// directly (raw bytes) and through a CompressionStream('gzip') pipe — the
+// splitting logic itself doesn't care which.
+async function streamToChunks(stream) {
+  const reader = stream.getReader();
   const pending = [];
   let pendingLen = 0;
   const chunks = [];
@@ -1179,6 +1232,79 @@ async function losslessChunks(file) {
     }
   }
   return chunks;
+}
+
+function blobToStream(blob) {
+  return blob.stream ? blob.stream() : new Response(blob).body;
+}
+
+async function gzipBytes(bytes) {
+  const chunks = await streamToChunks(new Response(bytes).body.pipeThrough(new CompressionStream('gzip')));
+  let total = 0;
+  for (const c of chunks) total += c.length;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) { out.set(c, offset); offset += c.length; }
+  return out;
+}
+
+// Image compression (Canvas API, client-side — no server/paid dependency):
+// WebP at the given quality, preserving aspect ratio and transparency,
+// without resizing unless maxDim is given (thumbnails only).
+async function encodeWebp(file, quality, maxDim = null) {
+  const bitmap = await createImageBitmap(file);
+  let { width, height } = bitmap;
+  if (maxDim && Math.max(width, height) > maxDim) {
+    const scale = maxDim / Math.max(width, height);
+    width = Math.round(width * scale);
+    height = Math.round(height * scale);
+  }
+  const canvas = ('OffscreenCanvas' in window) ? new OffscreenCanvas(width, height) : document.createElement('canvas');
+  canvas.width = width; canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+  const blob = canvas.convertToBlob
+    ? await canvas.convertToBlob({ type: 'image/webp', quality })
+    : await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
+  return { blob, width, height };
+}
+
+// Video poster: grab one frame, encode it the same way as a photo thumbnail.
+async function captureVideoPoster(file, quality, maxDim) {
+  const url = URL.createObjectURL(file);
+  try {
+    const video = document.createElement('video');
+    video.muted = true; video.playsInline = true; video.preload = 'metadata'; video.src = url;
+    await new Promise((resolve, reject) => {
+      video.addEventListener('loadeddata', resolve, { once: true });
+      video.addEventListener('error', () => reject(new Error('could not read video for poster')), { once: true });
+    });
+    video.currentTime = Math.min(0.1, (video.duration || 1) / 2);
+    await new Promise((resolve) => video.addEventListener('seeked', resolve, { once: true }));
+    const vw = video.videoWidth, vh = video.videoHeight;
+    let width = vw, height = vh;
+    if (Math.max(width, height) > maxDim) {
+      const scale = maxDim / Math.max(width, height);
+      width = Math.round(width * scale);
+      height = Math.round(height * scale);
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = width; canvas.height = height;
+    canvas.getContext('2d').drawImage(video, 0, 0, width, height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
+    return { blob, width: vw, height: vh };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// Chooses gzip only when it measurably helps — WebP (and most video
+// codecs) are already compressed, so gzip's own overhead can make the
+// gzip'd version larger. Never assumed; always measured.
+async function chooseCompression(bytes) {
+  const gz = await gzipBytes(bytes);
+  return gz.byteLength < bytes.byteLength ? { compression: 'gzip', bytes: gz } : { compression: 'none', bytes };
 }
 
 async function uploadChunksParallel(mediaId, chunks, onProgress, concurrency = 5) {
@@ -1231,6 +1357,19 @@ async function uploadOneChunk(mediaId, index, bytes, hash, retries = 3) {
   throw new Error(`chunk ${index}: ${body.detail || body.error || `server returned HTTP ${r.status}`}`);
 }
 
+const MAIN_WEBP_QUALITY = 0.75;
+const THUMB_WEBP_QUALITY = 0.5;
+const THUMB_MAX_DIM = 640;
+
+async function uploadThumb(mediaId, blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  await fetch('/api/upload/thumb', {
+    method: 'POST',
+    headers: { 'content-type': blob.type || 'image/webp', 'x-media-id': String(mediaId) },
+    body: bytes,
+  }).catch(() => {}); // best-effort: a missing thumbnail falls back to the full image client-side
+}
+
 async function handleFile(file) {
   const bar = $('#uploadProgress');
   const stage = $('#uploadStage');
@@ -1244,53 +1383,80 @@ async function handleFile(file) {
     const kind = file.type.startsWith('video/') ? 'video' : 'image';
     setPip($('#uploadPip'), 'thinking');
 
-    // Compress FIRST, then tell the server the real (post-gzip) byte count.
-    // The server works out how many 1.5MB chunks to expect from whatever
-    // size it's given — if that were the original file size (pre-gzip), it
-    // can land on a different chunk count than losslessChunks() actually
-    // produces: already-compressed media (photos, video) barely shrinks
-    // under gzip, and gzip's own small per-stream overhead can push the
-    // real compressed size just over a 1.5MB boundary the original size
-    // was just under, silently adding one extra chunk the server never
-    // allocated room for. Measuring the real, already-compressed bytes
-    // keeps the two counts identical by construction.
-    stage.textContent = 'packing it lossless\u2026';
-    const chunks = await losslessChunks(file);
-    const compressedSize = chunks.reduce((n, c) => n + c.length, 0);
+    // One real storage mechanism: images are always re-encoded to WebP
+    // client-side (quality 75%, original dimensions preserved) before
+    // anything else happens; video keeps its original bytes (no reliable
+    // free client-side transcode) but still gets a WebP poster/thumbnail.
+    stage.textContent = kind === 'video' ? 'reading the video\u2026' : 'converting to WebP\u2026';
+    let mainBlob, width, height, thumbBlob;
+    if (kind === 'image') {
+      const main = await encodeWebp(file, MAIN_WEBP_QUALITY);
+      mainBlob = main.blob; width = main.width; height = main.height;
+      const thumb = await encodeWebp(file, THUMB_WEBP_QUALITY, THUMB_MAX_DIM);
+      thumbBlob = thumb.blob;
+    } else {
+      mainBlob = file;
+      const poster = await captureVideoPoster(file, THUMB_WEBP_QUALITY, THUMB_MAX_DIM).catch(() => null);
+      width = poster?.width ?? null; height = poster?.height ?? null;
+      thumbBlob = poster?.blob ?? null;
+    }
+    const mainBytes = new Uint8Array(await mainBlob.arrayBuffer());
+    const contentSha256 = await sha256Hex(mainBytes);
 
     stage.textContent = 'asking Pip to make room\u2026';
     const initRes = await fetch('/api/upload/init', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind, mime: file.type || (kind === 'video' ? 'video/mp4' : 'image/jpeg'), originalSize: compressedSize, caption }),
+      body: JSON.stringify({
+        kind, mime: mainBlob.type || file.type || (kind === 'video' ? 'video/mp4' : 'image/webp'),
+        originalSize: mainBytes.byteLength, caption, contentSha256, width, height, trueOriginalSize: file.size,
+      }),
     });
     if (!initRes.ok) {
       const b = await initRes.json().catch(() => ({}));
       throw new Error(b.detail || b.error || 'could not start upload');
     }
-    const { mediaId } = await initRes.json();
+    const init = await initRes.json();
+    const { mediaId } = init;
 
-    setPip($('#uploadPip'), 'excited');
-    stage.textContent = `sending 0/${chunks.length} pieces\u2026`;
-    const hashes = await uploadChunksParallel(mediaId, chunks, (done, total) => {
-      bar.value = Math.round((done / total) * 100);
-      stage.textContent = `sending ${done}/${total} pieces\u2026`;
-    });
+    if (!init.deduped) {
+      // Never assume gzip helps an already-compressed format — measure it.
+      stage.textContent = 'packing it lossless\u2026';
+      const { compression, bytes } = await chooseCompression(mainBytes);
+      const chunks = await streamToChunks(new Response(bytes).body);
 
-    stage.textContent = 'checking every byte\u2026';
-    const manifestSha256 = await sha256Hex(new TextEncoder().encode(hashes.join(',')));
-    const completeRes = await fetch('/api/upload/complete', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ mediaId, manifestSha256 }),
-    });
-    if (!completeRes.ok) {
-      const b = await completeRes.json().catch(() => ({}));
-      throw new Error(b.detail || b.error || 'could not finish upload');
+      setPip($('#uploadPip'), 'excited');
+      stage.textContent = `sending 0/${chunks.length} pieces\u2026`;
+      const hashes = await uploadChunksParallel(mediaId, chunks, (done, total) => {
+        bar.value = Math.round((done / total) * 100);
+        stage.textContent = `sending ${done}/${total} pieces\u2026`;
+      });
+
+      if (thumbBlob) { stage.textContent = 'saving a preview\u2026'; await uploadThumb(mediaId, thumbBlob); }
+
+      stage.textContent = 'checking every byte\u2026';
+      const manifestSha256 = await sha256Hex(new TextEncoder().encode(hashes.join(',')));
+      const completeRes = await fetch('/api/upload/complete', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ mediaId, manifestSha256, compression, width, height, trueOriginalSize: file.size }),
+      });
+      if (!completeRes.ok) {
+        const b = await completeRes.json().catch(() => ({}));
+        throw new Error(b.detail || b.error || 'could not finish upload');
+      }
+    } else {
+      // Identical content already exists on the server — nothing to
+      // upload, and no thumbnail to send either (it's served from the
+      // original post automatically).
+      bar.value = 100;
     }
 
     clearTransient();
-    renderPost({ id: mediaId, user: me, kind, caption, createdAt: Date.now(), loveCount: 0, loved: false, commentCount: 0 }, { prepend: true, eager: true });
+    renderPost({
+      id: mediaId, user: me, kind, caption, createdAt: Date.now(), loveCount: 0, loved: false, commentCount: 0,
+      width, height, displaySize: mainBytes.byteLength, trueOriginalSize: file.size,
+    }, { prepend: true, eager: true });
     $('#caption').value = '';
     composeDialog.close();
     window.scrollTo({ top: 0, behavior: 'smooth' });
