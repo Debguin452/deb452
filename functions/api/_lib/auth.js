@@ -95,6 +95,20 @@ export async function getUser(request, env) {
   return username;
 }
 
+// Documented in wrangler.toml's setup comment but, until now, never
+// actually implemented anywhere: ADMIN_USERS is a comma-separated list of
+// usernames allowed to manage any post — used here to gate the one-time
+// legacy-image migration tooling (functions/api/admin/migrate/*.js), which
+// has to act on media owned by other users.
+export function isAdmin(env, username) {
+  if (!username) return false;
+  return (env.ADMIN_USERS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .includes(username);
+}
+
 export function json(data, init = {}) {
   return new Response(JSON.stringify(data), {
     ...init,

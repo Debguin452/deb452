@@ -3,6 +3,7 @@ import { getUser, json } from '../_lib/auth.js';
 import { safe } from '../_lib/safe.js';
 import { findDuplicate, storageRootId } from '../_lib/dedup.js';
 import { notifyUsers, otherMembersWithSubscriptions, runInBackground } from '../_lib/push.js';
+import { pickShard } from '../_lib/shards.js';
 
 const SHA256_HEX = /^[0-9a-f]{64}$/i;
 
@@ -78,11 +79,17 @@ export const onRequestPost = safe(async ({ request, env, waitUntil }) => {
   // ceiling on the Free plan, even when batching reads on download.
   if (chunkCount > 2000) return json({ error: 'file too fragmented, try a smaller file' }, { status: 413 });
 
+  // Assigned once, up front, so every chunk this upload sends (and the
+  // eventual download/delete) land on the same D1 binding — see
+  // _lib/shards.js. Only reached for uploads that actually need storage of
+  // their own (the dedup path above never gets here).
+  const shard = await pickShard(env);
+
   const result = await env.DB.prepare(
     `INSERT INTO media (username, kind, mime, caption, original_size, chunk_size, chunk_count, status, created_at,
-                         content_sha256, width, height, true_original_size)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)`
-  ).bind(user, kind, mime, caption, originalSize, CHUNK_SIZE, chunkCount, createdAt, contentSha256, width, height, trueOriginalSize).run();
+                         content_sha256, width, height, true_original_size, shard)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`
+  ).bind(user, kind, mime, caption, originalSize, CHUNK_SIZE, chunkCount, createdAt, contentSha256, width, height, trueOriginalSize, shard).run();
 
   return json({ mediaId: result.meta.last_row_id, chunkSize: CHUNK_SIZE, chunkCount, deduped: false });
 });

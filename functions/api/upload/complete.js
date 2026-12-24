@@ -2,6 +2,7 @@ import { enforceRateLimit } from '../_lib/ratelimit.js';
 import { getUser, json } from '../_lib/auth.js';
 import { safe } from '../_lib/safe.js';
 import { notifyUsers, otherMembersWithSubscriptions, runInBackground } from '../_lib/push.js';
+import { dbFor } from '../_lib/shards.js';
 
 async function sha256HexOfText(text) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -29,15 +30,16 @@ export const onRequestPost = safe(async ({ request, env, waitUntil }) => {
   const trueOriginalSize = Number.isInteger(body?.trueOriginalSize) ? body.trueOriginalSize : null;
   if (!Number.isInteger(mediaId)) return json({ error: 'missing mediaId' }, { status: 400 });
 
-  const media = await env.DB.prepare('SELECT username, status, chunk_count, kind, caption FROM media WHERE id = ?')
+  const media = await env.DB.prepare('SELECT username, status, chunk_count, kind, caption, shard FROM media WHERE id = ?')
     .bind(mediaId).first();
   if (!media) return json({ error: 'unknown upload' }, { status: 404 });
   if (media.username !== user) return json({ error: 'not your upload' }, { status: 403 });
   if (media.status === 'complete') return json({ ok: true, id: mediaId }); // idempotent
 
   // One query, hashes only (tiny) — fine within D1's 50MB-per-query cap even
-  // for the max chunk count we allow.
-  const { results } = await env.DB.prepare('SELECT idx, sha256 FROM media_chunks WHERE media_id = ? ORDER BY idx')
+  // for the max chunk count we allow. Chunks live on whichever shard this
+  // post was assigned at init time (see _lib/shards.js).
+  const { results } = await dbFor(env, media.shard).prepare('SELECT idx, sha256 FROM media_chunks WHERE media_id = ? ORDER BY idx')
     .bind(mediaId).all();
 
   if (results.length !== media.chunk_count) {

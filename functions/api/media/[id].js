@@ -2,6 +2,7 @@ import { enforceRateLimit } from '../_lib/ratelimit.js';
 import { getUser, json } from '../_lib/auth.js';
 import { safe } from '../_lib/safe.js';
 import { deleteMediaCascade } from '../_lib/dedup.js';
+import { dbFor } from '../_lib/shards.js';
 
 const BATCH_ROWS = 6;
 const MAX_CAPTION = 280;
@@ -44,8 +45,10 @@ export const onRequestDelete = safe(async ({ request, env, params }) => {
   if (owner.username !== user) return json({ error: 'not your post' }, { status: 403 });
 
   // Deleting a post never removes bytes another post (possibly another
-  // user's, via deduplication) still references — see dedup.js.
-  await deleteMediaCascade(env.DB, id);
+  // user's, via deduplication) still references — see dedup.js. Chunks may
+  // live on a secondary D1 shard (see _lib/shards.js), so dedup.js needs the
+  // full env, not just the primary binding, to resolve the right one.
+  await deleteMediaCascade(env, id);
 
   return json({ deleted: id });
 });
@@ -61,22 +64,23 @@ export const onRequestGet = safe(async ({ request, env, params }) => {
   if (!Number.isInteger(id)) return new Response('not found', { status: 404 });
 
   let media = await env.DB.prepare(
-    "SELECT mime, chunk_count, compression, storage_media_id FROM media WHERE id = ? AND status = 'complete'"
+    "SELECT mime, chunk_count, compression, storage_media_id, shard FROM media WHERE id = ? AND status = 'complete'"
   ).bind(id).first();
   if (!media) return new Response('not found', { status: 404 });
 
   // Deduplicated posts store no bytes of their own — read from whichever
   // row's media_id actually owns the chunks. Those fields (chunk_count,
-  // compression, mime) must come from the OWNER, not this row's own copy:
-  // a legacy-image migration can change the owner's compression/chunk
+  // compression, mime, shard) must come from the OWNER, not this row's own
+  // copy: a legacy-image migration can change the owner's compression/chunk
   // layout after a dedup reference was created, and the reference's stale
   // copy would otherwise desync from what's actually stored.
   const sourceId = media.storage_media_id || id;
   if (media.storage_media_id) {
-    const owner = await env.DB.prepare('SELECT mime, chunk_count, compression FROM media WHERE id = ?').bind(sourceId).first();
+    const owner = await env.DB.prepare('SELECT mime, chunk_count, compression, shard FROM media WHERE id = ?').bind(sourceId).first();
     if (!owner) return new Response('not found', { status: 404 });
     media = owner;
   }
+  const shardDb = dbFor(env, media.shard);
   const gzipped = media.compression === 'gzip';
 
   const ds = gzipped ? new DecompressionStream('gzip') : null;
@@ -86,7 +90,7 @@ export const onRequestGet = safe(async ({ request, env, params }) => {
   const readChunks = (async function* () {
     for (let start = 0; start < media.chunk_count; start += BATCH_ROWS) {
       const end = Math.min(start + BATCH_ROWS, media.chunk_count);
-      const { results } = await env.DB.prepare(
+      const { results } = await shardDb.prepare(
         'SELECT idx, bytes FROM media_chunks WHERE media_id = ? AND idx >= ? AND idx < ? ORDER BY idx'
       ).bind(sourceId, start, end).all();
       for (const row of results) yield new Uint8Array(row.bytes);

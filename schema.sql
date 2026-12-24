@@ -47,7 +47,15 @@ CREATE TABLE IF NOT EXISTS media (
   height            INTEGER,
   true_original_size INTEGER,               -- the real pre-compression file size, for reporting only
   thumb_bytes       BLOB,                   -- small WebP thumbnail/poster, stored inline (no chunking needed)
-  thumb_mime        TEXT
+  thumb_mime        TEXT,
+  -- Which bound D1 database (see functions/api/_lib/shards.js) this post's
+  -- media_chunks rows live in — round-robin-assigned at upload time so chunk
+  -- storage spreads across every configured shard instead of being capped
+  -- by one database's Free-plan limits. Defaults to 'DB', the primary,
+  -- which is where every pre-sharding post's chunks already live. A
+  -- deduplicated row (storage_media_id set) has no chunks of its own, so
+  -- its own `shard` value is never read — only the storage owner's is.
+  shard             TEXT NOT NULL DEFAULT 'DB'
 );
 
 CREATE INDEX IF NOT EXISTS idx_media_ready_id ON media (id DESC);

@@ -733,6 +733,9 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
   const video = node.querySelector('video');
   const src = `/api/media/${item.id}`;
   const thumbSrc = `/api/media/${item.id}/thumb`;
+  // Keep the post's own proportions instead of cropping every photo/video
+  // to a forced square (see .postMedia's --media-ratio in style.css).
+  if (item.width && item.height) media.style.setProperty('--media-ratio', `${item.width} / ${item.height}`);
   if (item.kind === 'video') {
     video.hidden = false;
     img.remove();
@@ -788,6 +791,11 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
       loveOnDoubleTap(item.id, loveBtn, media);
       return;
     }
+    // A click is a real user gesture, unlike the IntersectionObserver-driven
+    // autoplay above — browsers that silently keep an "autoplayed" video
+    // muted (even after sound.on flips it unmuted) will actually let sound
+    // through here, so a tap always gets both picture and audio going.
+    if (item.kind === 'video' && sound.on) playWithFallback(video);
     tapTimer = setTimeout(() => { tapTimer = null; openViewer(item, src); }, 280);
   });
 
@@ -1166,7 +1174,11 @@ function enableZoom(el) {
 }
 
 $('#viewerClose').addEventListener('click', () => viewer.close());
-viewer.addEventListener('click', (e) => { if (e.target === viewer) viewer.close(); });
+// Closing on a click anywhere outside the media itself — not just a literal
+// click on the <dialog> element's own padding — since viewerBody (the
+// centering layer) now fills the whole dialog and letterboxes around
+// non-square media instead of stretching to cover it.
+viewer.addEventListener('click', (e) => { if (e.target === viewer || e.target === viewerBody) viewer.close(); });
 viewer.addEventListener('close', () => { viewerBody.innerHTML = ''; });
 viewer.addEventListener('close', () => { viewerBody.innerHTML = ''; });
 
