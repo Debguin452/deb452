@@ -175,3 +175,21 @@ test('deleting a sharded post removes its chunks from the correct shard, not the
   const mediaRow = await e.DB.prepare('SELECT id FROM media WHERE id = ?').bind(mediaId).first();
   assert.equal(mediaRow, null);
 });
+
+test('a second database created by the earlier full heal (with the cross-database foreign key) is repaired, keeps its rows, and then accepts chunks', async () => {
+  const { ensureSchema } = await import('../functions/api/_lib/schema.js');
+  const shard = makeD1(); // full schema: media_chunks REFERENCES media(id), like production DB2 today
+  assert.match((await shard.prepare("SELECT sql FROM sqlite_master WHERE name = 'media_chunks'").first()).sql, /REFERENCES\s+media/i);
+  await shard.prepare('PRAGMA foreign_keys = OFF').run();
+  await shard.prepare("INSERT INTO media_chunks (media_id, idx, sha256, bytes, size) VALUES (77, 0, 'h', x'0102', 2)").run();
+  await shard.prepare('PRAGMA foreign_keys = ON').run();
+
+  await ensureSchema(shard, null, 'DB2');
+
+  const sql = (await shard.prepare("SELECT sql FROM sqlite_master WHERE name = 'media_chunks'").first()).sql;
+  assert.doesNotMatch(sql, /REFERENCES/i, 'no foreign key to a table that lives in another database');
+  assert.match(sql, /\bsize\b/);
+  assert.equal((await shard.prepare('SELECT COUNT(*) AS n FROM media_chunks WHERE media_id = 77').first()).n, 1, 'existing rows survive the rebuild');
+  const { insertChunk } = await import('../functions/api/_lib/chunks.js');
+  await assert.doesNotReject(insertChunk(shard, 4242, 0, 'abc', new Uint8Array([1, 2, 3])), 'a chunk for a post that only exists in the primary database');
+});

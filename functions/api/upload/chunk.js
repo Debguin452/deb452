@@ -1,7 +1,8 @@
 import { enforceRateLimit } from '../_lib/ratelimit.js';
 import { getUser, json } from '../_lib/auth.js';
 import { safe } from '../_lib/safe.js';
-import { shardDb } from '../_lib/shards.js';
+import { dbFor } from '../_lib/shards.js';
+import { insertChunk } from '../_lib/chunks.js';
 
 async function sha256Hex(buf) {
   const digest = await crypto.subtle.digest('SHA-256', buf);
@@ -38,10 +39,9 @@ export const onRequestPost = safe(async ({ request, env }) => {
     return json({ error: 'chunk integrity mismatch — retry' }, { status: 409 });
   }
 
-  const db = shardDb(env, media.shard);
-  await db.prepare(
-    'INSERT INTO media_chunks (media_id, idx, sha256, bytes) VALUES (?, ?, ?, ?) ON CONFLICT (media_id, idx) DO UPDATE SET sha256 = excluded.sha256, bytes = excluded.bytes'
-  ).bind(mediaId, idx, actualHash, bytes).run();
+  // insertChunk also writes media_chunks.size, which the production table
+  // declares NOT NULL — an inline INSERT without it fails with a 500.
+  await insertChunk(dbFor(env, media.shard), mediaId, idx, actualHash, bytes);
 
   return json({ ok: true, idx, sha256: actualHash });
 });
