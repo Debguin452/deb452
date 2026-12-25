@@ -385,43 +385,16 @@ async function kvPut(kv, key, value, opts) {
   } catch { /* best-effort cache — a miss here just means next request re-heals */ }
 }
 
-// A secondary shard (e.g. DB2) stores only chunk bytes. The `media` row a chunk
-// belongs to lives in the primary database, so a foreign key from the shard's
-// media_chunks to media(id) can never be satisfied and D1 rejects every insert
-// with "FOREIGN KEY constraint failed". This creates the table without it, and
-// rebuilds a copy that an earlier full heal created with the key.
-const SHARD_CHUNKS_COLUMNS = 'media_id INTEGER NOT NULL, idx INTEGER NOT NULL, sha256 TEXT NOT NULL, bytes BLOB NOT NULL, size INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (media_id, idx)';
-
-async function healShard(db) {
-  const row = await db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'media_chunks'").first();
-  if (!row) {
-    await db.prepare(`CREATE TABLE media_chunks (${SHARD_CHUNKS_COLUMNS})`).run();
-    report.actions.push('shard: created media_chunks');
-    return;
-  }
-  const hasFk = /REFERENCES\s+media/i.test(row.sql);
-  const hasSize = /\bsize\b/i.test(row.sql);
-  if (!hasFk && hasSize) return;
-  await db.batch([
-    db.prepare(`CREATE TABLE media_chunks_nofk (${SHARD_CHUNKS_COLUMNS})`),
-    db.prepare('INSERT INTO media_chunks_nofk (media_id, idx, sha256, bytes, size) SELECT media_id, idx, sha256, bytes, LENGTH(bytes) FROM media_chunks'),
-    db.prepare('DROP TABLE media_chunks'),
-    db.prepare('ALTER TABLE media_chunks_nofk RENAME TO media_chunks'),
-  ]);
-  report.actions.push('shard: rebuilt media_chunks without the cross-database foreign key');
-}
-
 export async function ensureSchema(db, kv, shardName) {
   if (!pendingByDb.has(db)) {
-    const isSecondary = !!shardName && shardName !== 'DB';
-    const healthyKey = isSecondary ? `${healthyKeyFor(shardName)}:chunks-only` : healthyKeyFor(shardName);
+    const healthyKey = healthyKeyFor(shardName);
     pendingByDb.set(db, (async () => {
       if (await kvGet(kv, healthyKey)) {
         report = { ok: true, actions: ['skipped — healed recently (cached)'], errors: [] };
         return;
       }
       try {
-        await (isSecondary ? healShard(db) : heal(db));
+        await heal(db);
       } catch (err) {
         report.ok = false;
         report.errors.push(String((err && err.message) || err));

@@ -1,5 +1,5 @@
 import { enforceRateLimit } from '../../_lib/ratelimit.js';
-import { getUser, requireAdminUser, json } from '../../_lib/auth.js';
+import { getUser, isAdmin, json } from '../../_lib/auth.js';
 import { safe } from '../../_lib/safe.js';
 import { isStorageOwner } from '../../_lib/dedup.js';
 
@@ -16,8 +16,7 @@ async function sha256Hex(buf) {
 // until admin/migrate/apply.js verifies the whole thing and swaps it in.
 export const onRequestPost = safe(async ({ request, env }) => {
   const user = await getUser(request, env);
-  const denied = requireAdminUser(env, user);
-  if (denied) return denied;
+  if (!user || !isAdmin(env, user)) return json({ error: 'admin only' }, { status: 403 });
 
   const limited = await enforceRateLimit(request, env, { name: 'admin-migrate-chunk', limit: 2000, windowSeconds: 3600 });
   if (limited) return limited;

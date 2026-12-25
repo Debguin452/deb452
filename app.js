@@ -19,6 +19,10 @@ const mobileInvite = $('#mobileInvite');
 const feed = $('#feed');
 const viewer = $('#viewer');
 const viewerBody = $('#viewerBody');
+const postViewer = $('#postViewer');
+const postViewerBody = $('#postViewerBody');
+const postViewerPrev = $('#postViewerPrev');
+const postViewerNext = $('#postViewerNext');
 const postTpl = $('#postTemplate');
 const mobileBar = $('#mobileBar');
 const mobileUpload = $('#mobileUpload');
@@ -201,6 +205,11 @@ mobileLogout.addEventListener('click', () => (me ? doLogout() : loginDialog.show
 mobileUpload.addEventListener('click', () => (me ? composeDialog.showModal() : loginDialog.showModal()));
 fab.addEventListener('click', () => composeDialog.showModal());
 $('#composeClose').addEventListener('click', () => composeDialog.close());
+composeDialog.addEventListener('close', () => {
+  uploadQueue.forEach((q) => URL.revokeObjectURL(q.objectUrl));
+  uploadQueue = [];
+  renderUploadQueue();
+});
 function showAppView(view) {
   const onFeed = view === 'feed';
   memoriesSection.hidden = !onFeed || !!filter.month || !hasMemories;
@@ -317,7 +326,7 @@ function openProfile(user) {
   setPip($('#profilePip'), 'thinking');
   profileGrid.setAttribute('aria-busy', 'true');
   showProfileSkeletons();
-  profileState = { user, cursor: null, loading: false, gen: (profileState?.gen || 0) + 1 };
+  profileState = { user, cursor: null, loading: false, gen: (profileState?.gen || 0) + 1, items: [] };
   loadProfilePage(true);
 }
 
@@ -386,7 +395,9 @@ async function loadProfilePage(first = false) {
     const el = thumb.querySelector('img, video');
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('dragstart', (e) => e.preventDefault());
-    thumb.addEventListener('click', () => openViewer(item, src));
+    const itemIndex = profileState.items.length;
+    profileState.items.push(item);
+    thumb.addEventListener('click', () => openPostViewer(profileState.items, itemIndex));
     profileGrid.appendChild(thumb);
   }
   state.cursor = data.nextCursor;
@@ -722,6 +733,17 @@ function wireMedia(media, el, src, kind, eager, thumbSrc) {
 }
 
 function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
+  const article = buildPostNode(item, { index, eager });
+  if (prepend) feed.prepend(article); else feed.appendChild(article);
+}
+
+// The actual post-building logic, split out from renderPost so the same
+// fully-wired post (love, comments, caption menu, media) can be dropped
+// into the main feed OR into the standalone post-detail viewer opened from
+// a friend's profile grid. `standalone` suppresses the feed-only behavior
+// of tapping the media to open the plain zoom viewer — the detail viewer
+// already *is* that view, so a tap there shouldn't open a second one.
+function buildPostNode(item, { index = 0, eager = false, standalone = false } = {}) {
   const node = postTpl.content.cloneNode(true);
   const article = node.querySelector('.post');
   article.dataset.id = item.id;
@@ -753,8 +775,7 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
   who.dataset.initial = item.user.charAt(0);
   who.addEventListener('click', () => openProfile(item.user));
   const time = node.querySelector('.when');
-  time.textContent = relTime(item.createdAt);
-  time.dateTime = new Date(item.createdAt).toISOString();
+  wireExactTimeToggle(time, item.createdAt);
 
   const caption = node.querySelector('.caption');
   article.dataset.user = item.user;
@@ -796,10 +817,26 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
     // muted (even after sound.on flips it unmuted) will actually let sound
     // through here, so a tap always gets both picture and audio going.
     if (item.kind === 'video' && sound.on) playWithFallback(video);
-    tapTimer = setTimeout(() => { tapTimer = null; openViewer(item, src); }, 280);
+    tapTimer = setTimeout(() => { tapTimer = null; if (!standalone) openViewer(item, src); }, 280);
   });
 
-  if (prepend) feed.prepend(node); else feed.appendChild(node);
+  return article;
+}
+
+// Posts show a friendly relative time ("3h ago") by default; tapping it
+// reveals the exact date and time instead (and back again on a second tap).
+function wireExactTimeToggle(time, createdAt) {
+  const date = new Date(createdAt);
+  time.dateTime = date.toISOString();
+  time.title = date.toLocaleString();
+  time.textContent = relTime(createdAt);
+  time.style.cursor = 'pointer';
+  time.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const exact = time.dataset.exact !== '1';
+    time.dataset.exact = exact ? '1' : '';
+    time.textContent = exact ? date.toLocaleString() : relTime(createdAt);
+  });
 }
 
 function celebrate(btn) {
@@ -1019,18 +1056,11 @@ function formatBytes(n) {
 
 // Per-post detail line: dimensions, how much smaller the stored copy is
 // than the original, and stored size — only the parts we actually have.
+// Just the post's current stored size — width/height stay on `item` for
+// internal use (aspect-ratio layout), and the original-vs-compressed
+// comparison isn't shown here; it's not something a viewer needs to see.
 function formatMediaDetails(item) {
-  const parts = [];
-  if (item.width && item.height) parts.push(`${item.width}\u00d7${item.height}`);
-  const stored = formatBytes(item.displaySize);
-  const original = formatBytes(item.trueOriginalSize);
-  if (stored && original && item.trueOriginalSize > item.displaySize) {
-    const pct = Math.round((1 - item.displaySize / item.trueOriginalSize) * 100);
-    parts.push(`${stored} (${pct}% smaller than the ${original} original)`);
-  } else if (stored) {
-    parts.push(stored);
-  }
-  return parts.join(' \u00b7 ');
+  return formatBytes(item.displaySize) || '';
 }
 
 function relTime(ts) {
@@ -1182,20 +1212,135 @@ viewer.addEventListener('click', (e) => { if (e.target === viewer || e.target ==
 viewer.addEventListener('close', () => { viewerBody.innerHTML = ''; });
 viewer.addEventListener('close', () => { viewerBody.innerHTML = ''; });
 
+// Full post detail view, opened from a friend's profile grid: the same
+// fully-wired post (love/comments/caption) as the main feed, swipeable
+// left/right between every post loaded in that profile so far.
+let postViewerState = null;
+
+function openPostViewer(items, startIndex) {
+  postViewerState = { items, index: startIndex };
+  renderPostViewerSlide();
+  if (document.startViewTransition) document.startViewTransition(() => postViewer.showModal());
+  else postViewer.showModal();
+}
+
+function renderPostViewerSlide() {
+  const { items, index } = postViewerState;
+  const item = items[index];
+  postViewerBody.innerHTML = '';
+  const article = buildPostNode(item, { eager: true, standalone: true });
+  postViewerBody.appendChild(article);
+  postViewerPrev.hidden = index <= 0;
+  postViewerNext.hidden = index >= items.length - 1;
+  bindPostViewerSwipe(article.querySelector('.mediaFrame'));
+}
+
+function postViewerNav(delta) {
+  if (!postViewerState) return;
+  const next = postViewerState.index + delta;
+  if (next < 0 || next >= postViewerState.items.length) return;
+  postViewerState.index = next;
+  renderPostViewerSlide();
+}
+
+function bindPostViewerSwipe(mediaFrame) {
+  if (!mediaFrame) return;
+  let startX = null, startY = null;
+  mediaFrame.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return;
+    startX = e.clientX; startY = e.clientY;
+  });
+  mediaFrame.addEventListener('pointerup', (e) => {
+    if (startX === null) return;
+    const dx = e.clientX - startX, dy = e.clientY - startY;
+    startX = null; startY = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) postViewerNav(dx < 0 ? 1 : -1);
+  });
+}
+
+postViewerPrev.addEventListener('click', () => postViewerNav(-1));
+postViewerNext.addEventListener('click', () => postViewerNav(1));
+$('#postViewerClose').addEventListener('click', () => postViewer.close());
+postViewer.addEventListener('click', (e) => { if (e.target === postViewer || e.target === postViewerBody) postViewer.close(); });
+postViewer.addEventListener('close', () => { postViewerBody.innerHTML = ''; postViewerState = null; });
+
 $('#uploadForm').addEventListener('submit', (e) => e.preventDefault());
 
-$('#file').addEventListener('change', async (e) => {
-  const files = [...e.target.files];
+// Selecting (or dropping) several files at once queues them all for
+// review first — each gets its own thumbnail and its own caption — rather
+// than firing off uploads immediately with one shared caption.
+let uploadQueue = [];
+const uploadQueueList = $('#uploadQueue');
+const composePostBtn = $('#composePost');
+
+function queueFiles(files) {
+  for (const file of files) {
+    if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) continue;
+    uploadQueue.push({
+      file,
+      kind: file.type.startsWith('video/') ? 'video' : 'image',
+      objectUrl: URL.createObjectURL(file),
+      caption: '',
+    });
+  }
+  renderUploadQueue();
+}
+
+function renderUploadQueue() {
+  if (!uploadQueue.length) {
+    uploadQueueList.hidden = true;
+    uploadQueueList.innerHTML = '';
+    composePostBtn.hidden = true;
+    return;
+  }
+  uploadQueueList.hidden = false;
+  composePostBtn.hidden = false;
+  composePostBtn.textContent = uploadQueue.length > 1 ? `post ${uploadQueue.length} photos` : 'post';
+  uploadQueueList.innerHTML = uploadQueue.map((q, i) => `
+    <li class="queueItem">
+      <span class="queueThumb">${
+        q.kind === 'video'
+          ? `<video src="${q.objectUrl}#t=0.1" muted playsinline preload="metadata"></video>`
+          : `<img src="${q.objectUrl}" alt="">`
+      }</span>
+      <input class="queueCaption" data-i="${i}" maxlength="280" placeholder="say something about it (optional)" value="${escapeHtml(q.caption)}">
+      <button type="button" class="queueRemove" data-i="${i}" aria-label="remove this photo"><svg class="ico"><use href="#i-close"/></svg></button>
+    </li>`).join('');
+  uploadQueueList.querySelectorAll('.queueCaption').forEach((input) => {
+    input.addEventListener('input', () => { uploadQueue[Number(input.dataset.i)].caption = input.value; });
+  });
+  uploadQueueList.querySelectorAll('.queueRemove').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.i);
+      URL.revokeObjectURL(uploadQueue[i].objectUrl);
+      uploadQueue.splice(i, 1);
+      renderUploadQueue();
+    });
+  });
+}
+
+composePostBtn.addEventListener('click', async () => {
+  const items = uploadQueue;
+  uploadQueue = [];
+  renderUploadQueue();
+  composePostBtn.disabled = true;
+  for (const q of items) {
+    await handleFile(q.file, q.caption);
+    URL.revokeObjectURL(q.objectUrl);
+  }
+  composePostBtn.disabled = false;
+  composeDialog.close();
+});
+
+$('#file').addEventListener('change', (e) => {
+  queueFiles([...e.target.files]);
   e.target.value = '';
-  for (const file of files) await handleFile(file);
 });
 
 const drop = $('#dropLabel');
 ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('dragging'); }));
 ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('dragging'); }));
-drop.addEventListener('drop', async (e) => {
-  for (const file of [...e.dataTransfer.files]) await handleFile(file);
-});
+drop.addEventListener('drop', (e) => { queueFiles([...e.dataTransfer.files]); });
 
 async function sha256Hex(bytes) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -1372,6 +1517,11 @@ async function uploadOneChunk(mediaId, index, bytes, hash, retries = 3) {
 const MAIN_WEBP_QUALITY = 0.75;
 const THUMB_WEBP_QUALITY = 0.5;
 const THUMB_MAX_DIM = 640;
+// A dedicated low-quality preview only pays for itself when the full image
+// is big enough that loading it first would actually be slow. Below this
+// size (or when the photo is already thumbnail-sized or smaller), a
+// separate thumbnail would just be extra storage for no real speed-up.
+const THUMB_WORTH_IT_BYTES = 150 * 1024;
 
 async function uploadThumb(mediaId, blob) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -1382,11 +1532,11 @@ async function uploadThumb(mediaId, blob) {
   }).catch(() => {}); // best-effort: a missing thumbnail falls back to the full image client-side
 }
 
-async function handleFile(file) {
+async function handleFile(file, rawCaption = '') {
   const bar = $('#uploadProgress');
   const stage = $('#uploadStage');
   const err = $('#uploadError');
-  const caption = $('#caption').value.trim();
+  const caption = rawCaption.trim();
   err.textContent = '';
   bar.hidden = false; bar.value = 0;
   stage.hidden = false;
@@ -1404,8 +1554,11 @@ async function handleFile(file) {
     if (kind === 'image') {
       const main = await encodeWebp(file, MAIN_WEBP_QUALITY);
       mainBlob = main.blob; width = main.width; height = main.height;
-      const thumb = await encodeWebp(file, THUMB_WEBP_QUALITY, THUMB_MAX_DIM);
-      thumbBlob = thumb.blob;
+      const needsThumb = mainBlob.size > THUMB_WORTH_IT_BYTES || Math.max(width, height) > THUMB_MAX_DIM;
+      if (needsThumb) {
+        const thumb = await encodeWebp(file, THUMB_WEBP_QUALITY, THUMB_MAX_DIM);
+        thumbBlob = thumb.blob;
+      }
     } else {
       mainBlob = file;
       const poster = await captureVideoPoster(file, THUMB_WEBP_QUALITY, THUMB_MAX_DIM).catch(() => null);
@@ -1469,14 +1622,15 @@ async function handleFile(file) {
       id: mediaId, user: me, kind, caption, createdAt: Date.now(), loveCount: 0, loved: false, commentCount: 0,
       width, height, displaySize: mainBytes.byteLength, trueOriginalSize: file.size,
     }, { prepend: true, eager: true });
-    $('#caption').value = '';
-    composeDialog.close();
     window.scrollTo({ top: 0, behavior: 'smooth' });
     toast('posted! Pip approves.', 3200, 'celebrating');
     setPip($('#uploadPip'), 'celebrating');
+    return true;
   } catch (ex) {
     err.textContent = ex.message || 'upload failed.';
+    toast(ex.message || `couldn\u2019t post ${file.name}`, 3600, 'sad');
     setPip($('#uploadPip'), 'sad');
+    return false;
   } finally {
     bar.hidden = true;
     stage.hidden = true;

@@ -1,8 +1,8 @@
 import { enforceRateLimit } from '../_lib/ratelimit.js';
 import { getUser, json } from '../_lib/auth.js';
 import { safe } from '../_lib/safe.js';
-import { dbFor } from '../_lib/shards.js';
 import { insertChunk } from '../_lib/chunks.js';
+import { dbFor } from '../_lib/shards.js';
 
 async function sha256Hex(buf) {
   const digest = await crypto.subtle.digest('SHA-256', buf);
@@ -39,8 +39,10 @@ export const onRequestPost = safe(async ({ request, env }) => {
     return json({ error: 'chunk integrity mismatch — retry' }, { status: 409 });
   }
 
-  // insertChunk also writes media_chunks.size, which the production table
-  // declares NOT NULL — an inline INSERT without it fails with a 500.
+  // The media ROW lives in the primary DB always; the chunk BYTES go to
+  // whichever D1 database this post was assigned at init time (see
+  // _lib/shards.js) — a pre-sharding post's `shard` defaults to 'DB', so
+  // this is a no-op for every post that existed before sharding.
   await insertChunk(dbFor(env, media.shard), mediaId, idx, actualHash, bytes);
 
   return json({ ok: true, idx, sha256: actualHash });

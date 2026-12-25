@@ -61,9 +61,7 @@ async function refreshReport() {
     <span>Total images</span><b>${r.totalImages}</b>
     <span>Migrated (WebP)</span><b>${r.migratedImages}</b>
     <span>Legacy remaining</span><b>${r.legacyRowsRemaining}</b>
-    <span>Original storage</span><b>${(r.originalStorageBytes / 1e6).toFixed(2)} MB</b>
     <span>Current storage</span><b>${(r.currentStorageBytes / 1e6).toFixed(2)} MB</b>
-    <span>Saved</span><b>${(r.savedBytes / 1e6).toFixed(2)} MB (${r.savedPercent}%)</b>
     <span>Status</span><b>${r.complete ? 'complete' : 'in progress'}</b>`;
   return r;
 }

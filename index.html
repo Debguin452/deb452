@@ -60,6 +60,8 @@
     <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h10v10H9z"/><path d="M5 15V6a1 1 0 0 1 1-1h9"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 4v12M8 8l4-4 4 4M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></symbol>
     <symbol id="i-friends" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1"/><circle cx="17" cy="8" r="2.4"/><path d="M16 11.2a4.5 4.5 0 0 1 4.5 4.5v.3"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
   </defs>
 </svg>
 
@@ -211,15 +213,13 @@
       <small>up to 300MB, nothing re-encoded</small>
       <input id="file" type="file" accept="image/*,video/*" multiple>
     </label>
-    <p>
-      <label for="caption">caption</label>
-      <input id="caption" maxlength="280" placeholder="say something about it (optional)">
-    </p>
+    <ul id="uploadQueue" hidden></ul>
     <progress id="uploadProgress" max="100" value="0" hidden></progress>
     <output id="uploadStage" hidden></output>
     <p id="uploadError" role="alert"></p>
     <menu>
       <button id="composeClose" type="button" class="ghost">close</button>
+      <button id="composePost" type="button" class="primary" hidden>post</button>
     </menu>
   </form>
 </dialog>
@@ -296,6 +296,13 @@
 <dialog id="viewer">
   <button id="viewerClose" type="button" autofocus aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
   <div id="viewerBody"></div>
+</dialog>
+
+<dialog id="postViewer">
+  <button id="postViewerClose" type="button" autofocus aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
+  <button id="postViewerPrev" type="button" class="postViewerNav prev" aria-label="previous post"><svg class="ico"><use href="#i-chevron-left"/></svg></button>
+  <button id="postViewerNext" type="button" class="postViewerNav next" aria-label="next post"><svg class="ico"><use href="#i-chevron-right"/></svg></button>
+  <div id="postViewerBody"></div>
 </dialog>
 
 <nav id="mobileBar" hidden>
