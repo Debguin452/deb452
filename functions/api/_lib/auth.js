@@ -114,6 +114,33 @@ export function isAdmin(env, username) {
     .includes(target);
 }
 
+// A flat 403 "admin only" gives no way to tell "not signed in" from "signed
+// in as the wrong account" from "ADMIN_USERS isn't actually set" apart —
+// three completely different fixes. This returns the exact one that applies,
+// including the account the server sees you as, so a username mismatch
+// (which is the most common cause — ADMIN_USERS is matched as a full,
+// case-insensitive username, not a substring, and registration forces every
+// username to lowercase a-z0-9_- — a nickname or a GitHub handle typed into
+// ADMIN_USERS instead of the real account name will never match) is visible
+// immediately instead of guessed at. Usage, right after each endpoint's own
+// `const user = await getUser(request, env)`:
+//   const denied = requireAdminUser(env, user);
+//   if (denied) return denied;
+export function requireAdminUser(env, user) {
+  if (!user) return json({ error: 'sign in required' }, { status: 401 });
+  if (!(env.ADMIN_USERS || '').trim()) {
+    return json({ error: 'ADMIN_USERS is not set for this environment', signedInAs: user }, { status: 403 });
+  }
+  if (!isAdmin(env, user)) {
+    return json({
+      error: 'admin only',
+      signedInAs: user,
+      hint: 'ADMIN_USERS must contain this exact username (case-insensitive), not a nickname or your GitHub handle',
+    }, { status: 403 });
+  }
+  return null;
+}
+
 export function json(data, init = {}) {
   return new Response(JSON.stringify(data), {
     ...init,

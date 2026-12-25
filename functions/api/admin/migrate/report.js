@@ -1,4 +1,4 @@
-import { getUser, isAdmin, json } from '../../_lib/auth.js';
+import { getUser, requireAdminUser, json } from '../../_lib/auth.js';
 import { safe } from '../../_lib/safe.js';
 
 // The migration-completion report the project asked for: real counts and
@@ -6,7 +6,8 @@ import { safe } from '../../_lib/safe.js';
 // here is estimated or remembered from an earlier run.
 export const onRequestGet = safe(async ({ request, env }) => {
   const user = await getUser(request, env);
-  if (!user || !isAdmin(env, user)) return json({ error: 'admin only' }, { status: 403 });
+  const denied = requireAdminUser(env, user);
+  if (denied) return denied;
 
   const totals = await env.DB.prepare(
     `SELECT

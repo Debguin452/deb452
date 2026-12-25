@@ -1,5 +1,5 @@
 import { enforceRateLimit } from '../../_lib/ratelimit.js';
-import { getUser, isAdmin, json } from '../../_lib/auth.js';
+import { getUser, requireAdminUser, json } from '../../_lib/auth.js';
 import { safe } from '../../_lib/safe.js';
 
 const BATCH_SIZE = 10;
@@ -11,7 +11,8 @@ const BATCH_SIZE = 10;
 // how the migration resumes after an interruption of any kind.
 export const onRequestGet = safe(async ({ request, env }) => {
   const user = await getUser(request, env);
-  if (!user || !isAdmin(env, user)) return json({ error: 'admin only' }, { status: 403 });
+  const denied = requireAdminUser(env, user);
+  if (denied) return denied;
 
   const limited = await enforceRateLimit(request, env, { name: 'admin-migrate-pending', limit: 120, windowSeconds: 60 });
   if (limited) return limited;
