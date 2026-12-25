@@ -102,11 +102,16 @@ export async function getUser(request, env) {
 // has to act on media owned by other users.
 export function isAdmin(env, username) {
   if (!username) return false;
+  // Case-insensitive: registration always lowercases the stored username
+  // (see auth/register.js), but it's easy to type ADMIN_USERS in the
+  // Cloudflare dashboard matching how you *write* your name instead —
+  // matching case-insensitively means that mismatch can't lock you out.
+  const target = username.toLowerCase();
   return (env.ADMIN_USERS || '')
     .split(',')
-    .map((s) => s.trim())
+    .map((s) => s.trim().toLowerCase())
     .filter(Boolean)
-    .includes(username);
+    .includes(target);
 }
 
 export function json(data, init = {}) {
