@@ -19,6 +19,10 @@ const mobileInvite = $('#mobileInvite');
 const feed = $('#feed');
 const viewer = $('#viewer');
 const viewerBody = $('#viewerBody');
+const postViewer = $('#postViewer');
+const postViewerBody = $('#postViewerBody');
+const postViewerPrev = $('#postViewerPrev');
+const postViewerNext = $('#postViewerNext');
 const postTpl = $('#postTemplate');
 const mobileBar = $('#mobileBar');
 const mobileUpload = $('#mobileUpload');
@@ -317,7 +321,7 @@ function openProfile(user) {
   setPip($('#profilePip'), 'thinking');
   profileGrid.setAttribute('aria-busy', 'true');
   showProfileSkeletons();
-  profileState = { user, cursor: null, loading: false, gen: (profileState?.gen || 0) + 1 };
+  profileState = { user, cursor: null, loading: false, gen: (profileState?.gen || 0) + 1, items: [] };
   loadProfilePage(true);
 }
 
@@ -386,7 +390,9 @@ async function loadProfilePage(first = false) {
     const el = thumb.querySelector('img, video');
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('dragstart', (e) => e.preventDefault());
-    thumb.addEventListener('click', () => openViewer(item, src));
+    const itemIndex = profileState.items.length;
+    profileState.items.push(item);
+    thumb.addEventListener('click', () => openPostViewer(profileState.items, itemIndex));
     profileGrid.appendChild(thumb);
   }
   state.cursor = data.nextCursor;
@@ -808,6 +814,17 @@ function wireMedia(media, el, src, kind, eager, thumbSrc) {
 }
 
 function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
+  const article = buildPostNode(item, { index, eager });
+  if (prepend) feed.prepend(article); else feed.appendChild(article);
+}
+
+// The actual post-building logic, split out from renderPost so the same
+// fully-wired post (love, comments, caption menu, media) can be dropped
+// into the main feed OR into the standalone post-detail viewer opened from
+// a friend's profile grid. `standalone` suppresses the feed-only behavior
+// of tapping the media to open the plain zoom viewer — the detail viewer
+// already *is* that view, so a tap there shouldn't open a second one.
+function buildPostNode(item, { index = 0, eager = false, standalone = false } = {}) {
   const node = postTpl.content.cloneNode(true);
   const article = node.querySelector('.post');
   article.dataset.id = item.id;
@@ -839,8 +856,7 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
   who.dataset.initial = item.user.charAt(0);
   who.addEventListener('click', () => openProfile(item.user));
   const time = node.querySelector('.when');
-  time.textContent = relTime(item.createdAt);
-  time.dateTime = new Date(item.createdAt).toISOString();
+  wireExactTimeToggle(time, item.createdAt);
 
   const caption = node.querySelector('.caption');
   article.dataset.user = item.user;
@@ -882,10 +898,26 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
     // muted (even after sound.on flips it unmuted) will actually let sound
     // through here, so a tap always gets both picture and audio going.
     if (item.kind === 'video' && sound.on) playWithFallback(video);
-    tapTimer = setTimeout(() => { tapTimer = null; openViewer(item, src); }, 280);
+    tapTimer = setTimeout(() => { tapTimer = null; if (!standalone) openViewer(item, src); }, 280);
   });
 
-  if (prepend) feed.prepend(node); else feed.appendChild(node);
+  return article;
+}
+
+// Posts show a friendly relative time ("3h ago") by default; tapping it
+// reveals the exact date and time instead (and back again on a second tap).
+function wireExactTimeToggle(time, createdAt) {
+  const date = new Date(createdAt);
+  time.dateTime = date.toISOString();
+  time.title = date.toLocaleString();
+  time.textContent = relTime(createdAt);
+  time.style.cursor = 'pointer';
+  time.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const exact = time.dataset.exact !== '1';
+    time.dataset.exact = exact ? '1' : '';
+    time.textContent = exact ? date.toLocaleString() : relTime(createdAt);
+  });
 }
 
 function celebrate(btn) {
@@ -1310,6 +1342,58 @@ $('#viewerClose').addEventListener('click', () => viewer.close());
 viewer.addEventListener('click', (e) => { if (e.target === viewer || e.target === viewerBody) viewer.close(); });
 viewer.addEventListener('close', () => { viewerBody.innerHTML = ''; });
 viewer.addEventListener('close', () => { viewerBody.innerHTML = ''; });
+
+// Full post detail view, opened from a friend's profile grid: the same
+// fully-wired post (love/comments/caption) as the main feed, swipeable
+// left/right between every post loaded in that profile so far.
+let postViewerState = null;
+
+function openPostViewer(items, startIndex) {
+  postViewerState = { items, index: startIndex };
+  renderPostViewerSlide();
+  if (document.startViewTransition) document.startViewTransition(() => postViewer.showModal());
+  else postViewer.showModal();
+}
+
+function renderPostViewerSlide() {
+  const { items, index } = postViewerState;
+  const item = items[index];
+  postViewerBody.innerHTML = '';
+  const article = buildPostNode(item, { eager: true, standalone: true });
+  postViewerBody.appendChild(article);
+  postViewerPrev.hidden = index <= 0;
+  postViewerNext.hidden = index >= items.length - 1;
+  bindPostViewerSwipe(article.querySelector('.mediaFrame'));
+}
+
+function postViewerNav(delta) {
+  if (!postViewerState) return;
+  const next = postViewerState.index + delta;
+  if (next < 0 || next >= postViewerState.items.length) return;
+  postViewerState.index = next;
+  renderPostViewerSlide();
+}
+
+function bindPostViewerSwipe(mediaFrame) {
+  if (!mediaFrame) return;
+  let startX = null, startY = null;
+  mediaFrame.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return;
+    startX = e.clientX; startY = e.clientY;
+  });
+  mediaFrame.addEventListener('pointerup', (e) => {
+    if (startX === null) return;
+    const dx = e.clientX - startX, dy = e.clientY - startY;
+    startX = null; startY = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) postViewerNav(dx < 0 ? 1 : -1);
+  });
+}
+
+postViewerPrev.addEventListener('click', () => postViewerNav(-1));
+postViewerNext.addEventListener('click', () => postViewerNav(1));
+$('#postViewerClose').addEventListener('click', () => postViewer.close());
+postViewer.addEventListener('click', (e) => { if (e.target === postViewer || e.target === postViewerBody) postViewer.close(); });
+postViewer.addEventListener('close', () => { postViewerBody.innerHTML = ''; postViewerState = null; });
 
 $('#uploadForm').addEventListener('submit', (e) => e.preventDefault());
 
