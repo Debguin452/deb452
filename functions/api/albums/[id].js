@@ -1,0 +1,89 @@
+import { enforceRateLimit } from '../_lib/ratelimit.js';
+import { getUser, json } from '../_lib/auth.js';
+import { safe } from '../_lib/safe.js';
+
+const MAX_NAME = 80;
+const PAGE_SIZE = 24;
+
+export const onRequestGet = safe(async ({ request, env, params }) => {
+  const user = await getUser(request, env);
+  if (!user) return json({ error: 'sign in required' }, { status: 401 });
+
+  const limited = await enforceRateLimit(request, env, { name: 'albums-read', limit: 300, windowSeconds: 60 });
+  if (limited) return limited;
+
+  const id = Number(params.id);
+  if (!Number.isInteger(id)) return json({ error: 'bad id' }, { status: 400 });
+
+  const album = await env.DB.prepare('SELECT id, username, name, created_at, updated_at FROM albums WHERE id = ?').bind(id).first();
+  if (!album) return json({ error: 'album not found' }, { status: 404 });
+
+  const url = new URL(request.url);
+  const before = Number(url.searchParams.get('before'));
+  const cursor = Number.isInteger(before) ? before : Number.MAX_SAFE_INTEGER;
+
+  // Archived posts stay out of an album's visible contents (same rule as
+  // the feed/profile) but keep their row in album_posts — unarchiving
+  // brings them straight back without needing to re-add them.
+  const { results } = await env.DB.prepare(
+    `SELECT m.id, m.username, m.kind, m.caption, m.created_at, m.width, m.height, m.original_size, m.true_original_size
+       FROM album_posts p JOIN media m ON m.id = p.media_id
+      WHERE p.album_id = ? AND m.status = 'complete' AND m.archived_at IS NULL AND m.id < ?
+      ORDER BY m.id DESC LIMIT ?`
+  ).bind(id, cursor, PAGE_SIZE).all();
+
+  return json({
+    album: { id: album.id, owner: album.username, name: album.name, createdAt: album.created_at, updatedAt: album.updated_at },
+    items: results.map((r) => ({
+      id: r.id, user: r.username, kind: r.kind, caption: r.caption, createdAt: r.created_at,
+      width: r.width ?? null, height: r.height ?? null, displaySize: r.original_size ?? null, trueOriginalSize: r.true_original_size ?? null,
+    })),
+    nextBefore: results.length === PAGE_SIZE ? results[results.length - 1].id : null,
+  });
+});
+
+export const onRequestPatch = safe(async ({ request, env, params }) => {
+  const user = await getUser(request, env);
+  if (!user) return json({ error: 'sign in required' }, { status: 401 });
+
+  const limited = await enforceRateLimit(request, env, { name: 'albums-write', limit: 40, windowSeconds: 3600 });
+  if (limited) return limited;
+
+  const id = Number(params.id);
+  if (!Number.isInteger(id)) return json({ error: 'bad id' }, { status: 400 });
+
+  const album = await env.DB.prepare('SELECT username FROM albums WHERE id = ?').bind(id).first();
+  if (!album) return json({ error: 'album not found' }, { status: 404 });
+  if (album.username !== user) return json({ error: 'not your album' }, { status: 403 });
+
+  const body = await request.json().catch(() => null);
+  const name = typeof body?.name === 'string' ? body.name.trim().slice(0, MAX_NAME) : '';
+  if (!name) return json({ error: 'album name required' }, { status: 400 });
+
+  const now = Date.now();
+  await env.DB.prepare('UPDATE albums SET name = ?, updated_at = ? WHERE id = ?').bind(name, now, id).run();
+  return json({ id, name, updatedAt: now });
+});
+
+export const onRequestDelete = safe(async ({ request, env, params }) => {
+  const user = await getUser(request, env);
+  if (!user) return json({ error: 'sign in required' }, { status: 401 });
+
+  const limited = await enforceRateLimit(request, env, { name: 'albums-write', limit: 40, windowSeconds: 3600 });
+  if (limited) return limited;
+
+  const id = Number(params.id);
+  if (!Number.isInteger(id)) return json({ error: 'bad id' }, { status: 400 });
+
+  const album = await env.DB.prepare('SELECT username FROM albums WHERE id = ?').bind(id).first();
+  if (!album) return json({ error: 'album not found' }, { status: 404 });
+  if (album.username !== user) return json({ error: 'not your album' }, { status: 403 });
+
+  // Deletes the album and its membership rows only — never the posts or
+  // their media, which is the whole point of a pure join table.
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM album_posts WHERE album_id = ?').bind(id),
+    env.DB.prepare('DELETE FROM albums WHERE id = ?').bind(id),
+  ]);
+  return json({ deleted: id });
+});

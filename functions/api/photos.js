@@ -67,15 +67,22 @@ function diversifyByAuthor(rankedRows) {
 
 async function loadEngagementStats(env, user, ids) {
   const placeholders = ids.map(() => '?').join(',');
-  const [{ results: loveRows }, { results: myLoveRows }, { results: commentCountRows }] = await Promise.all([
+  const [{ results: loveRows }, { results: myLoveRows }, { results: commentCountRows }, { results: albumRows }] = await Promise.all([
     env.DB.prepare(`SELECT media_id, COUNT(*) AS c FROM reactions WHERE media_id IN (${placeholders}) GROUP BY media_id`).bind(...ids).all(),
     env.DB.prepare(`SELECT media_id FROM reactions WHERE username = ? AND media_id IN (${placeholders})`).bind(user, ...ids).all(),
     env.DB.prepare(`SELECT media_id, COUNT(*) AS c FROM comments WHERE media_id IN (${placeholders}) GROUP BY media_id`).bind(...ids).all(),
+    env.DB.prepare(
+      `SELECT p.media_id, a.id AS album_id, a.name AS album_name FROM album_posts p
+         JOIN albums a ON a.id = p.album_id WHERE p.media_id IN (${placeholders})`
+    ).bind(...ids).all(),
   ]);
+  const albums = {};
+  for (const r of albumRows) (albums[r.media_id] ??= []).push({ id: r.album_id, name: r.album_name });
   return {
     loveCount: Object.fromEntries(loveRows.map((r) => [r.media_id, r.c])),
     myLove: new Set(myLoveRows.map((r) => r.media_id)),
     commentCount: Object.fromEntries(commentCountRows.map((r) => [r.media_id, r.c])),
+    albums,
   };
 }
 
@@ -93,11 +100,12 @@ function toFeedItem(row, stats) {
     height: row.height ?? null,
     displaySize: row.original_size ?? null,
     trueOriginalSize: row.true_original_size ?? null,
+    albums: stats.albums[row.id] || [],
   };
 }
 
-export async function chronologicalPage(env, user, { cursor, filterUser, filterMonth }) {
-  const clauses = ["status = 'complete'"];
+export async function chronologicalPage(env, user, { cursor, filterUser, filterMonth, archivedOnly }) {
+  const clauses = ["status = 'complete'", archivedOnly ? 'archived_at IS NOT NULL' : 'archived_at IS NULL'];
   const args = [];
   if (filterUser) { clauses.push('username = ?'); args.push(filterUser); }
   if (filterMonth && /^\d{4}-\d{2}$/.test(filterMonth)) {
@@ -124,7 +132,7 @@ export async function rankedPage(env, user, cursorRaw) {
   let nextBefore = before;
   let exhausted = wasExhausted;
   if (needed > 0) {
-    const clauses = ["status = 'complete'"];
+    const clauses = ["status = 'complete'", 'archived_at IS NULL'];
     const args = [];
     if (nextBefore !== null) { clauses.push('id < ?'); args.push(nextBefore); }
     const sql = `SELECT id, username, kind, caption, created_at, width, height, original_size, true_original_size FROM media WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?`;
@@ -138,7 +146,8 @@ export async function rankedPage(env, user, cursorRaw) {
   if (pendingIds.length) {
     const placeholders = pendingIds.map(() => '?').join(',');
     const { results } = await env.DB.prepare(
-      `SELECT id, username, kind, caption, created_at, width, height, original_size, true_original_size FROM media WHERE id IN (${placeholders})`,
+      `SELECT id, username, kind, caption, created_at, width, height, original_size, true_original_size FROM media
+       WHERE id IN (${placeholders}) AND status = 'complete' AND archived_at IS NULL`,
     ).bind(...pendingIds).all();
     pendingRows = results;
   }
@@ -209,9 +218,12 @@ export const onRequestGet = safe(async ({ request, env }) => {
   const cursor = url.searchParams.get('cursor');
   const filterUser = url.searchParams.get('user');
   const filterMonth = url.searchParams.get('month');
+  const archivedOnly = url.searchParams.get('archived') === '1';
+  // Your archive is yours alone — never usable to browse someone else's.
+  if (archivedOnly && filterUser !== user) return json({ error: 'can only view your own archive' }, { status: 403 });
 
-  const page = (filterUser || filterMonth)
-    ? await chronologicalPage(env, user, { cursor, filterUser, filterMonth })
+  const page = (filterUser || filterMonth || archivedOnly)
+    ? await chronologicalPage(env, user, { cursor, filterUser, filterMonth, archivedOnly })
     : await rankedPage(env, user, cursor);
 
   return json(page);

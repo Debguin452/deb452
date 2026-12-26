@@ -116,15 +116,37 @@ test('availableShards/dbFor: only bindings actually present in env are usable, w
   assert.deepEqual(availableShards(singleDbEnv), ['DB']);
 });
 
-test('pickShard round-robins across configured shards via the KV counter, and never picks an unbound one', async () => {
-  const e = shardedEnv();
-  const picks = [];
-  for (let i = 0; i < 5; i++) picks.push(await pickShard(e));
-  assert.deepEqual(picks, ['DB', 'DB2', 'DB', 'DB2', 'DB']);
+test('pickShard chooses whichever shard currently holds fewer actual bytes, not just alternating files', async () => {
+  // Both empty — ties resolve to the first configured shard.
+  assert.equal(await pickShard(shardedEnv()), 'DB');
 
-  // With only one shard bound, it's always picked — no KV round-trip needed.
+  // Seed DB with far more stored bytes than DB2 (one huge "file" vs none) —
+  // plain round-robin couldn't see this, since it only counts uploads, not
+  // their size, but space-aware selection must route new uploads to DB2.
+  // (A fresh env here, not the one just measured above: its usage was just
+  // cached at 0 for both shards, and that cache is intentionally honored
+  // for a while — see the dedicated caching test below.)
+  const e2 = shardedEnv();
+  await e2.DB.prepare("INSERT INTO media_chunks (media_id, idx, sha256, bytes, size) VALUES (1, 0, 'h', x'00', 400000000)").run();
+  assert.equal(await pickShard(e2), 'DB2');
+
+  // With only one shard bound, it's always picked — no usage query needed.
   const single = { DB: makeD1(), RATE_LIMIT: fakeKv() };
   assert.equal(await pickShard(single), 'DB');
+});
+
+test('pickShard caches each shard\'s measured usage briefly rather than re-querying on every call', async () => {
+  const e = shardedEnv();
+  await e.DB.prepare("INSERT INTO media_chunks (media_id, idx, sha256, bytes, size) VALUES (1, 0, 'h', x'00', 400000000)").run();
+  assert.equal(await pickShard(e), 'DB2'); // this call measured and cached both: DB=400MB, DB2=0
+
+  // DB2 is now actually the fuller one — but its 0-byte reading from the
+  // call above is still within the cache window, so this intentionally
+  // still returns the (now stale) answer rather than re-querying. That's
+  // the deliberate trade-off: at most slightly-stale balancing in exchange
+  // for not running a SUM() over every shard on every single upload.
+  await e.DB2.prepare("INSERT INTO media_chunks (media_id, idx, sha256, bytes, size) VALUES (1, 0, 'h', x'00', 450000000)").run();
+  assert.equal(await pickShard(e), 'DB2');
 });
 
 test('an upload assigned to the DB2 shard actually stores and reads its chunk bytes from DB2, not the primary', async () => {
@@ -132,8 +154,9 @@ test('an upload assigned to the DB2 shard actually stores and reads its chunk by
   await seedUser(e.DB, 'vlad');
   const cookie = await sessionCookie(e, 'vlad');
 
-  // Force the round-robin counter so this upload lands on DB2.
-  await e.RATE_LIMIT.put('__shard_rr__', '0'); // next pick will be index 1 -> DB2
+  // Make the primary look fuller than DB2 so space-aware pickShard routes
+  // this upload to DB2.
+  await e.DB.prepare("INSERT INTO media_chunks (media_id, idx, sha256, bytes, size) VALUES (999, 0, 'h', x'00', 400000000)").run();
   const { mediaId, raw } = await uploadSmallFile(e, cookie);
 
   const mediaRow = await e.DB.prepare('SELECT shard FROM media WHERE id = ?').bind(mediaId).first();
@@ -160,7 +183,7 @@ test('deleting a sharded post removes its chunks from the correct shard, not the
   await seedUser(e.DB, 'vlad');
   const cookie = await sessionCookie(e, 'vlad');
 
-  await e.RATE_LIMIT.put('__shard_rr__', '0'); // lands on DB2
+  await e.DB.prepare("INSERT INTO media_chunks (media_id, idx, sha256, bytes, size) VALUES (999, 0, 'h', x'00', 400000000)").run(); // lands on DB2
   const { mediaId } = await uploadSmallFile(e, cookie);
 
   const delRes = await mediaDelete({

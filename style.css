@@ -197,6 +197,11 @@ menu { display: flex; gap: .5rem; padding: 0; margin: 1rem 0 0; list-style: none
   font: inherit; font-size: .85rem; background: var(--surface, #f6f6f6);
 }
 #inviteShare { width: 100%; justify-content: center; margin-top: .6rem; }
+.confirmDialog { max-width: 22rem; }
+.confirmDialog p { margin: 0 0 1.1rem; opacity: .8; font-size: .92rem; }
+.confirmActions { display: flex; gap: .6rem; justify-content: flex-end; }
+.confirmActions button { min-width: 5.5rem; justify-content: center; }
+.confirmActions .danger { background: var(--danger, #e5484d); border-color: transparent; color: #fff; }
 @keyframes zoomIn { from { opacity: 0; scale: .94; } to { opacity: 1; scale: 1; } }
 #viewerClose {
   position: absolute;
@@ -209,37 +214,6 @@ menu { display: flex; gap: .5rem; padding: 0; margin: 1rem 0 0; list-style: none
 }
 #viewerClose:hover { rotate: 90deg; background: rgba(255,255,255,.26); }
 #viewerClose { transition: rotate .3s var(--spring), transform .2s var(--spring), background-color .2s ease; }
-
-/* Full post detail view (photo/video + caption + love/comments), reached
-   from a friend's profile grid, with swipe/arrow navigation between posts. */
-#postViewer {
-  width: 100vw; height: 100dvh; max-width: 100vw; max-height: 100dvh; padding: 0; border-radius: 0; box-shadow: none;
-  background: rgba(10, 10, 14, .78); backdrop-filter: blur(22px) saturate(1.2);
-}
-#postViewer[open] { animation: fade .25s ease both; }
-#postViewerBody {
-  width: 100%; height: 100%; overflow-y: auto; display: flex; justify-content: center;
-  padding: calc(env(safe-area-inset-top, 0px) + 3.6rem) 0 2rem;
-  -webkit-overflow-scrolling: touch;
-}
-#postViewerBody .post { width: 100%; max-width: 480px; }
-#postViewerClose {
-  position: absolute; top: calc(env(safe-area-inset-top, 0px) + .6rem); right: .6rem; z-index: 2;
-  width: 2.6rem; height: 2.6rem; padding: 0;
-  background: rgba(255,255,255,.14); color: #fff; border-color: transparent; backdrop-filter: blur(8px);
-  transition: rotate .3s var(--spring), background-color .2s ease;
-}
-#postViewerClose:hover { rotate: 90deg; background: rgba(255,255,255,.26); }
-.postViewerNav {
-  position: absolute; top: 50%; translate: 0 -50%; z-index: 2;
-  width: 2.6rem; height: 2.6rem; padding: 0; border-radius: 50%;
-  display: grid; place-items: center; background: rgba(255,255,255,.14); color: #fff; border-color: transparent;
-  backdrop-filter: blur(8px); transition: background-color .2s ease, opacity .2s ease;
-}
-.postViewerNav:hover { background: rgba(255,255,255,.26); }
-.postViewerNav.prev { left: .6rem; }
-.postViewerNav.next { right: .6rem; }
-.postViewerNav[hidden] { display: none; }
 
 #memories { max-width: 480px; margin: 0 auto; padding: 1rem 1rem 0; }
 #memories h3 { display: flex; align-items: center; gap: .4rem; font-size: .85rem; opacity: .7; margin: 0 0 .6rem; font-weight: 600; }
@@ -292,23 +266,6 @@ search { display: block; margin: 1rem; }
 #dropLabel.dragging { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); transform: scale(1.02); }
 #dropLabel input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 @keyframes bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -4px; } }
-
-#uploadQueue {
-  list-style: none; margin: .8rem 0 0; padding: 0; display: flex; flex-direction: column; gap: .5rem;
-  max-height: 40vh; overflow-y: auto;
-}
-.queueItem { display: flex; align-items: center; gap: .6rem; }
-.queueThumb {
-  width: 3rem; height: 3rem; flex: none; border-radius: .5rem; overflow: hidden; background: var(--line);
-}
-.queueThumb img, .queueThumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
-.queueCaption {
-  flex: 1; min-width: 0; padding: .5rem .6rem; border-radius: .5rem; border: 1px solid rgba(0,0,0,.15); font: inherit; font-size: .85rem;
-}
-.queueRemove {
-  flex: none; width: 2rem; height: 2rem; padding: 0; border: 0; background: none; opacity: .55; cursor: pointer;
-}
-.queueRemove:hover { opacity: 1; }
 #uploadProgress { display: block; width: 100%; height: .6rem; margin-top: .6rem; border: 0; border-radius: 99px; overflow: hidden; background: var(--line); appearance: none; }
 #uploadProgress::-webkit-progress-bar { background: var(--line); }
 #uploadProgress::-webkit-progress-value { background: var(--accent); border-radius: 99px; transition: width .3s var(--ease); }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeD1 } from './d1-mock.mjs';
-import { createSessionCookie } from '../functions/api/_lib/auth.js';
+import { createSessionCookie, isAdmin } from '../functions/api/_lib/auth.js';
 import { onRequestGet as pendingGet } from '../functions/api/admin/migrate/pending.js';
 import { onRequestPost as migrateChunkPost } from '../functions/api/admin/migrate/chunk.js';
 import { onRequestPost as migrateApplyPost } from '../functions/api/admin/migrate/apply.js';
@@ -79,6 +79,16 @@ async function migrateOne(e, adminCookie, mediaId, webpBytes, { width = 100, hei
   });
   return applyRes;
 }
+
+test('ADMIN_USERS matching is case-insensitive both ways — registration always lowercases the stored username, but the dashboard value is easy to type in a different case', () => {
+  const e = env({ ADMIN_USERS: 'DebGuin, Someone' });
+  assert.equal(isAdmin(e, 'debguin'), true);
+  assert.equal(isAdmin(e, 'DEBGUIN'), true);
+  assert.equal(isAdmin(e, 'someone'), true);
+  assert.equal(isAdmin(e, 'nobody'), false);
+  assert.equal(isAdmin(e, ''), false);
+  assert.equal(isAdmin(e, null), false);
+});
 
 test('a non-admin cannot reach any migration endpoint', async () => {
   const e = env();
@@ -187,7 +197,9 @@ test('report totals reflect real byte sums and go complete once nothing legacy r
   assert.equal(r2.migratedImages, 2);
   assert.equal(r2.legacyRowsRemaining, 0);
   assert.equal(r2.complete, true);
+  assert.equal(r2.originalStorageBytes, 3000);
   assert.equal(r2.currentStorageBytes, 1200);
+  assert.equal(r2.savedBytes, 1800);
 });
 
 test('a dedup reference row is never offered for migration — it is upgraded for free once its root migrates', async () => {

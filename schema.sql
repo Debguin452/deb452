@@ -55,13 +55,19 @@ CREATE TABLE IF NOT EXISTS media (
   -- which is where every pre-sharding post's chunks already live. A
   -- deduplicated row (storage_media_id set) has no chunks of its own, so
   -- its own `shard` value is never read — only the storage owner's is.
-  shard             TEXT NOT NULL DEFAULT 'DB'
+  shard             TEXT NOT NULL DEFAULT 'DB',
+  -- NULL = visible in the feed and the owner's profile grid, same as
+  -- always. A timestamp = archived by its owner: hidden from both, but the
+  -- row, its media bytes, its comments and its album memberships are all
+  -- untouched — archiving never deletes anything, it only hides it.
+  archived_at       INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_media_ready_id ON media (id DESC);
 CREATE INDEX IF NOT EXISTS idx_media_user ON media (username);
 CREATE INDEX IF NOT EXISTS idx_media_content_hash ON media (content_sha256);
 CREATE INDEX IF NOT EXISTS idx_media_storage_ref ON media (storage_media_id);
+CREATE INDEX IF NOT EXISTS idx_media_archived ON media (archived_at);
 
 -- Pieces of one media item's bytes, in order, compressed per the owning
 -- row's `compression` column ('gzip' or 'none' — WebP rarely shrinks under
@@ -90,6 +96,31 @@ CREATE TABLE IF NOT EXISTS media_migration_staging (
   size     INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (media_id, idx)
 );
+
+-- Collections/albums. Everyone in the (single-group) app can see every
+-- album and whose posts are in it — same trust model as the shared feed —
+-- but only its creator can rename, delete it, or change its contents.
+CREATE TABLE IF NOT EXISTS albums (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  username   TEXT NOT NULL REFERENCES users(username),
+  name       TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_albums_user ON albums (username);
+
+-- Which posts belong to which albums — a pure join table. A post can be in
+-- any number of albums without duplicating its media; removing a post from
+-- an album only deletes the row here, never the post or its media.
+CREATE TABLE IF NOT EXISTS album_posts (
+  album_id INTEGER NOT NULL REFERENCES albums(id),
+  media_id INTEGER NOT NULL REFERENCES media(id),
+  added_at INTEGER NOT NULL,
+  PRIMARY KEY (album_id, media_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_album_posts_media ON album_posts (media_id);
 
 CREATE TABLE IF NOT EXISTS reactions (
   media_id   INTEGER NOT NULL REFERENCES media(id),

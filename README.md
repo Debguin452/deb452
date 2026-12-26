@@ -25,21 +25,37 @@ Production origin: **https://ourphoto.pages.dev**
 - **Public landing layer, no login required** — a live stats readout and a
   guestbook anyone can sign, strictly rate-limited and with zero access to
   any actual media. Storage itself is always login-gated.
-- **Lossless, reversible compression** — files are piped through
-  `CompressionStream('gzip')` client-side before upload. No pixels, frames,
-  or audio are touched; `DecompressionStream` reverses it exactly on
-  download. This is generic entropy coding, not re-encoding — expect modest
-  size savings (photos/video are already compressed formats), not a big cut.
-- **300MB uploads, chunked + parallel + hash-verified** — the compressed
-  output is sliced into ~1.5MB pieces (D1's row cap is 2MB) and uploaded with
-  a small concurrency pool. Every chunk is SHA-256'd and re-verified
-  server-side on arrival; a manifest hash (hash of the ordered chunk hashes)
-  is checked at the end so a corrupted or dropped chunk can't slip through —
-  all without ever buffering the whole file in a Worker's 128MB memory.
+- **WebP + thumbnails, client-side (Canvas API, no paid service)** — images
+  are re-encoded to WebP at quality 75% before upload, preserving aspect
+  ratio and transparency and never resizing the main copy; a second,
+  smaller copy is made at quality 50% (capped at 640px) as the feed
+  thumbnail. Video keeps its original bytes (no reliable free client-side
+  transcode) but still gets a WebP poster frame, captured the same way.
+- **Compression is measured, not assumed** — gzip is only kept if it
+  actually shrinks the already-WebP-encoded bytes (it usually doesn't); a
+  `compression` column records whichever was used, and playback respects it.
+- **Deduplication** — a SHA-256 of the processed bytes is checked *before*
+  any chunk is uploaded. Identical content (even from a different user)
+  reuses the existing storage instead of uploading or storing a second
+  copy; deleting one copy safely hands ownership to another reference
+  rather than ever breaking it.
+- **Sharded binary storage** — media bytes live as BLOB chunks across
+  multiple D1 databases (`DB`, `DB2`, …), assigned round-robin at upload
+  time, so storage isn't capped by one database's Free-plan limit.
+- **300MB uploads, chunked + parallel + hash-verified** — pieces are
+  sliced to ~1.5MB (D1's row cap is 2MB) and uploaded with a small
+  concurrency pool. Every chunk is SHA-256'd and re-verified server-side on
+  arrival; a manifest hash (hash of the ordered chunk hashes) is checked at
+  the end so a corrupted or dropped chunk can't slip through — all without
+  ever buffering the whole file in a Worker's 128MB memory.
 - **Streamed playback** — downloads reconstruct by reading chunks back in
   batches (sized to stay under D1's 50MB-per-query cap and the Free plan's
-  50-subrequests-per-invocation cap) and piping them through one continuous
-  `DecompressionStream`, so nothing huge is ever held in memory server-side.
+  50-subrequests-per-invocation cap), decompressing only if that item's
+  `compression` says to, so nothing huge is ever held in memory server-side.
+- **Legacy-image migration** — a one-time, admin-gated tool
+  (`/admin-migrate.html`) re-encodes any pre-WebP image to the pipeline
+  above, in small resumable batches, hash-verifying each one before the old
+  copy is replaced.
 
 ## Moving to ourphoto.pages.dev (dashboard checklist)
 

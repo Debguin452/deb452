@@ -20,7 +20,8 @@ const MEDIA_CREATE_SQL = `CREATE TABLE IF NOT EXISTS media (
     true_original_size INTEGER,
     thumb_bytes BLOB,
     thumb_mime TEXT,
-    shard TEXT NOT NULL DEFAULT 'DB'
+    shard TEXT NOT NULL DEFAULT 'DB',
+    archived_at INTEGER
   )`;
 
 const CREATE = [
@@ -66,10 +67,29 @@ const CREATE = [
     message TEXT NOT NULL,
     created_at INTEGER NOT NULL
   )`,
+  // Collections/albums: everyone in this single-group app can see every
+  // album, but only its creator can rename/delete it or change its
+  // contents. album_posts is a pure join table — removing a post from an
+  // album only deletes a row here, never the post or its media.
+  `CREATE TABLE IF NOT EXISTS albums (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL REFERENCES users(username),
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS album_posts (
+    album_id INTEGER NOT NULL REFERENCES albums(id),
+    media_id INTEGER NOT NULL REFERENCES media(id),
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (album_id, media_id)
+  )`,
   'CREATE INDEX IF NOT EXISTS idx_media_ready_id ON media (id DESC)',
   'CREATE INDEX IF NOT EXISTS idx_media_user ON media (username)',
   'CREATE INDEX IF NOT EXISTS idx_comments_media ON comments (media_id, id)',
   'CREATE INDEX IF NOT EXISTS idx_guestbook_created ON guestbook (id DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_albums_user ON albums (username)',
+  'CREATE INDEX IF NOT EXISTS idx_album_posts_media ON album_posts (media_id)',
 ];
 
 // Columns that a media row might be missing depending on which historical
@@ -103,11 +123,14 @@ const MEDIA_COLUMNS = {
   // binding, so that's the correct default for any row that predates this
   // column, not just a placeholder.
   shard: "TEXT NOT NULL DEFAULT 'DB'",
+  // NULL (the correct default for every existing row) = not archived.
+  archived_at: 'INTEGER',
 };
 
 const MEDIA_INDEXES = [
   'CREATE INDEX IF NOT EXISTS idx_media_content_hash ON media (content_sha256)',
   'CREATE INDEX IF NOT EXISTS idx_media_storage_ref ON media (storage_media_id)',
+  'CREATE INDEX IF NOT EXISTS idx_media_archived ON media (archived_at)',
 ];
 
 const LEGACY_STATUS_VALUES = ['ready', 'completed', 'done', 'uploaded'];
@@ -258,7 +281,8 @@ async function rebuildMediaTable(db) {
   const statusCase = `CASE WHEN old.status IN (${LEGACY_STATUS_VALUES.map((v) => `'${v}'`).join(', ')}) THEN 'complete' ELSE old.status END`;
   await db.prepare(`
     INSERT INTO media (id, username, kind, mime, caption, original_size, chunk_size, chunk_count, manifest_sha256, status, created_at,
-                        content_sha256, storage_media_id, compression, width, height, true_original_size, thumb_bytes, thumb_mime, shard)
+                        content_sha256, storage_media_id, compression, width, height, true_original_size, thumb_bytes, thumb_mime, shard,
+                        archived_at)
     SELECT old.id, old.username, old.kind, old.mime,
            COALESCE(old.caption, ''),
            COALESCE(old.original_size, 0),
@@ -269,7 +293,8 @@ async function rebuildMediaTable(db) {
            old.created_at,
            old.content_sha256, old.storage_media_id, COALESCE(old.compression, 'gzip'),
            old.width, old.height, old.true_original_size, old.thumb_bytes, old.thumb_mime,
-           COALESCE(old.shard, 'DB')
+           COALESCE(old.shard, 'DB'),
+           old.archived_at
     FROM media__rebuild_old AS old
   `).run();
 
