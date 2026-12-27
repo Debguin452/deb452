@@ -1,6 +1,7 @@
 import { enforceRateLimit } from './_lib/ratelimit.js';
 import { getUser, json } from './_lib/auth.js';
 import { safe } from './_lib/safe.js';
+import { loadFavoriteIds } from './_lib/collections.js';
 
 const PAGE_SIZE = 12;
 const TARGET_BUFFER_SIZE = PAGE_SIZE * 2;
@@ -67,7 +68,7 @@ function diversifyByAuthor(rankedRows) {
 
 async function loadEngagementStats(env, user, ids) {
   const placeholders = ids.map(() => '?').join(',');
-  const [{ results: loveRows }, { results: myLoveRows }, { results: commentCountRows }, { results: albumRows }] = await Promise.all([
+  const [{ results: loveRows }, { results: myLoveRows }, { results: commentCountRows }, { results: albumRows }, favoriteIds] = await Promise.all([
     env.DB.prepare(`SELECT media_id, COUNT(*) AS c FROM reactions WHERE media_id IN (${placeholders}) GROUP BY media_id`).bind(...ids).all(),
     env.DB.prepare(`SELECT media_id FROM reactions WHERE username = ? AND media_id IN (${placeholders})`).bind(user, ...ids).all(),
     env.DB.prepare(`SELECT media_id, COUNT(*) AS c FROM comments WHERE media_id IN (${placeholders}) GROUP BY media_id`).bind(...ids).all(),
@@ -75,6 +76,7 @@ async function loadEngagementStats(env, user, ids) {
       `SELECT p.media_id, a.id AS album_id, a.name AS album_name FROM album_posts p
          JOIN albums a ON a.id = p.album_id WHERE p.media_id IN (${placeholders})`
     ).bind(...ids).all(),
+    loadFavoriteIds(env, user, ids),
   ]);
   const albums = {};
   for (const r of albumRows) (albums[r.media_id] ??= []).push({ id: r.album_id, name: r.album_name });
@@ -83,6 +85,7 @@ async function loadEngagementStats(env, user, ids) {
     myLove: new Set(myLoveRows.map((r) => r.media_id)),
     commentCount: Object.fromEntries(commentCountRows.map((r) => [r.media_id, r.c])),
     albums,
+    favoriteIds,
   };
 }
 
@@ -101,8 +104,11 @@ function toFeedItem(row, stats) {
     displaySize: row.original_size ?? null,
     trueOriginalSize: row.true_original_size ?? null,
     albums: stats.albums[row.id] || [],
+    saved: stats.favoriteIds ? stats.favoriteIds.has(row.id) : false,
   };
 }
+
+export { loadEngagementStats, toFeedItem };
 
 export async function chronologicalPage(env, user, { cursor, filterUser, filterMonth, archivedOnly }) {
   const clauses = ["status = 'complete'", archivedOnly ? 'archived_at IS NOT NULL' : 'archived_at IS NULL'];

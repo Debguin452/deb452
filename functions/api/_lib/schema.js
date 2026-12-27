@@ -84,12 +84,33 @@ const CREATE = [
     added_at INTEGER NOT NULL,
     PRIMARY KEY (album_id, media_id)
   )`,
+  // A user's own private saved-posts lists — unlike albums (shared,
+  // visible to everyone), a collection is only ever visible to the user
+  // who made it. "Favorites" is just a reserved collection (is_favorites
+  // = 1), auto-created on first save, rather than a separate table — see
+  // _lib/collections.js.
+  `CREATE TABLE IF NOT EXISTS collections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL REFERENCES users(username),
+    name TEXT NOT NULL,
+    is_favorites INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    UNIQUE(username, name)
+  )`,
+  `CREATE TABLE IF NOT EXISTS collection_items (
+    collection_id INTEGER NOT NULL REFERENCES collections(id),
+    media_id INTEGER NOT NULL REFERENCES media(id),
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (collection_id, media_id)
+  )`,
   'CREATE INDEX IF NOT EXISTS idx_media_ready_id ON media (id DESC)',
   'CREATE INDEX IF NOT EXISTS idx_media_user ON media (username)',
   'CREATE INDEX IF NOT EXISTS idx_comments_media ON comments (media_id, id)',
   'CREATE INDEX IF NOT EXISTS idx_guestbook_created ON guestbook (id DESC)',
   'CREATE INDEX IF NOT EXISTS idx_albums_user ON albums (username)',
   'CREATE INDEX IF NOT EXISTS idx_album_posts_media ON album_posts (media_id)',
+  'CREATE INDEX IF NOT EXISTS idx_collections_user ON collections (username)',
+  'CREATE INDEX IF NOT EXISTS idx_collection_items_media ON collection_items (media_id)',
 ];
 
 // Columns that a media row might be missing depending on which historical

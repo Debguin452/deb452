@@ -62,6 +62,9 @@
     <symbol id="i-friends" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1"/><circle cx="17" cy="8" r="2.4"/><path d="M16 11.2a4.5 4.5 0 0 1 4.5 4.5v.3"/></symbol>
     <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
     <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4.5L5 20V5a1 1 0 0 1 1-1z"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><path d="M3 7h18M4 7v12a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M2 4h20v3H2zM10 12h4"/></symbol>
+    <symbol id="i-album" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM8 3v18M16 3v18"/></symbol>
   </defs>
 </svg>
 
@@ -71,6 +74,7 @@
   <button id="notifyBtn" type="button" class="ghost iconOnly" aria-label="notifications" hidden><svg class="ico"><use href="#i-bell"/></svg></button>
   <button id="signInNav" type="button" class="ghost"><svg class="ico"><use href="#i-login"/></svg><span>sign in</span></button>
   <button id="friendsBtn" type="button" class="ghost" hidden><svg class="ico"><use href="#i-friends"/></svg><span>friends</span></button>
+  <button id="albumsBtn" type="button" class="ghost" hidden><svg class="ico"><use href="#i-album"/></svg><span>albums</span></button>
   <button id="inviteBtn" type="button" class="ghost" hidden><svg class="ico"><use href="#i-user-plus"/></svg><span>invite a friend</span></button>
   <button id="logoutBtn" type="button" class="ghost" hidden><svg class="ico"><use href="#i-logout"/></svg><span>log out</span></button>
 </header>
@@ -176,6 +180,10 @@
     <data id="profileInitial"></data>
     <h2 id="profileName"></h2>
     <p id="profilePostCount"></p>
+    <div id="profileOwnActions" hidden>
+      <button id="profileSavedBtn" type="button" class="ghost"><svg class="ico"><use href="#i-bookmark"/></svg><span>saved</span></button>
+      <button id="profileArchivedBtn" type="button" class="ghost"><svg class="ico"><use href="#i-archive"/></svg><span>archived</span></button>
+    </div>
     <div class="profilePip" id="profilePip" data-pip="thinking"></div>
   </header>
   <div id="profileGrid" aria-busy="true"></div>
@@ -213,15 +221,13 @@
       <small>up to 300MB, nothing re-encoded</small>
       <input id="file" type="file" accept="image/*,video/*" multiple>
     </label>
-    <p>
-      <label for="caption">caption</label>
-      <input id="caption" maxlength="280" placeholder="say something about it (optional)">
-    </p>
+    <ul id="uploadQueue" hidden></ul>
     <progress id="uploadProgress" max="100" value="0" hidden></progress>
     <output id="uploadStage" hidden></output>
     <p id="uploadError" role="alert"></p>
     <menu>
       <button id="composeClose" type="button" class="ghost">close</button>
+      <button id="composePost" type="button" class="primary" hidden>post</button>
     </menu>
   </form>
 </dialog>
@@ -238,6 +244,9 @@
         <div class="menuPanel" role="menu" hidden>
           <button type="button" class="menuItem menuEdit" role="menuitem">
             <svg class="ico"><use href="#i-edit"/></svg><span>edit caption</span>
+          </button>
+          <button type="button" class="menuItem menuArchive" role="menuitem">
+            <svg class="ico"><use href="#i-archive"/></svg><span>archive</span>
           </button>
           <button type="button" class="menuItem menuDelete" role="menuitem">
             <svg class="ico"><use href="#i-trash"/></svg><span>delete post</span>
@@ -268,6 +277,9 @@
       <button class="commentToggle" type="button" aria-label="comments">
         <svg class="ico"><use href="#i-comment"/></svg>
         <output class="commentCount">0</output>
+      </button>
+      <button class="saveBtn" type="button" aria-pressed="false" aria-label="save post — hold for more options">
+        <svg class="ico"><use href="#i-bookmark"/></svg>
       </button>
       <button class="shareBtn" type="button" aria-label="share this post"><svg class="ico"><use href="#i-share"/></svg></button>
     </div>
@@ -325,9 +337,67 @@
   <div id="postViewerBody"></div>
 </dialog>
 
+<dialog id="savedDialog">
+  <button id="savedClose" type="button" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
+  <header id="savedHead">
+    <h2>saved</h2>
+  </header>
+  <div id="savedTabs" role="tablist"></div>
+  <div id="savedGrid" aria-busy="true"></div>
+  <p id="savedLoadingMore" hidden><span class="spinner" role="status" aria-label="loading more"></span></p>
+  <div id="savedSentinel" aria-hidden="true"></div>
+</dialog>
+
+<dialog id="archivedDialog">
+  <button id="archivedClose" type="button" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
+  <header id="archivedHead"><h2>archived</h2></header>
+  <div id="archivedGrid" aria-busy="true"></div>
+  <p id="archivedLoadingMore" hidden><span class="spinner" role="status" aria-label="loading more"></span></p>
+  <div id="archivedSentinel" aria-hidden="true"></div>
+</dialog>
+
+<dialog id="collectionsPicker">
+  <button id="collectionsPickerClose" type="button" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
+  <h2>save to…</h2>
+  <h3>collections</h3>
+  <ul id="collectionsPickerList" aria-busy="true"></ul>
+  <form id="newCollectionForm">
+    <input id="newCollectionName" maxlength="60" placeholder="new collection name" required>
+    <button type="submit" class="primary" aria-label="create collection"><svg class="ico"><use href="#i-plus"/></svg></button>
+  </form>
+  <p id="newCollectionError" role="alert"></p>
+  <h3>albums</h3>
+  <ul id="albumsPickerList" aria-busy="true"></ul>
+  <form id="newAlbumPickerForm">
+    <input id="newAlbumPickerName" maxlength="80" placeholder="new album name" required>
+    <button type="submit" class="primary" aria-label="create album"><svg class="ico"><use href="#i-plus"/></svg></button>
+  </form>
+  <p id="newAlbumPickerError" role="alert"></p>
+</dialog>
+
+<dialog id="albumsDialog">
+  <button id="albumsClose" type="button" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
+  <button id="albumsBack" type="button" aria-label="back to all albums" hidden><svg class="ico"><use href="#i-chevron-left"/></svg></button>
+  <header id="albumsHead">
+    <h2 id="albumsTitle">albums</h2>
+  </header>
+  <form id="newAlbumForm">
+    <input id="newAlbumName" maxlength="80" placeholder="new album name" required>
+    <button type="submit" class="primary" aria-label="create album"><svg class="ico"><use href="#i-plus"/></svg></button>
+  </form>
+  <p id="newAlbumError" role="alert"></p>
+  <div id="albumsList" aria-busy="true"></div>
+  <div id="albumOwnerActions" hidden>
+    <button id="albumRename" type="button" class="ghost"><svg class="ico"><use href="#i-edit"/></svg><span>rename</span></button>
+    <button id="albumDelete" type="button" class="ghost danger"><svg class="ico"><use href="#i-trash"/></svg><span>delete album</span></button>
+  </div>
+  <div id="albumGrid" aria-busy="true" hidden></div>
+</dialog>
+
 <nav id="mobileBar" hidden>
   <button id="mobileHome" type="button" aria-current="page"><svg class="ico"><use href="#i-home"/></svg><span>feed</span></button>
   <button id="mobileFriends" type="button"><svg class="ico"><use href="#i-friends"/></svg><span>friends</span></button>
+  <button id="mobileAlbums" type="button"><svg class="ico"><use href="#i-album"/></svg><span>albums</span></button>
   <button id="mobileUpload" type="button" aria-label="new post"><svg class="ico"><use href="#i-plus"/></svg></button>
   <button id="mobileInvite" type="button" hidden><svg class="ico"><use href="#i-user-plus"/></svg><span>invite</span></button>
   <button id="mobileLogout" type="button"><svg class="ico"><use href="#i-logout"/></svg><span>log out</span></button>

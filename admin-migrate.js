@@ -2,6 +2,8 @@ const log = document.getElementById('log');
 const reportBox = document.getElementById('reportBox');
 const runBtn = document.getElementById('run');
 const runAllBtn = document.getElementById('runAll');
+const thumbsReportBox = document.getElementById('thumbsReportBox');
+const thumbsCleanupBtn = document.getElementById('thumbsCleanup');
 let stop = false;
 
 function line(s) { log.textContent += s + '\n'; log.scrollTop = log.scrollHeight; }
@@ -146,4 +148,26 @@ async function runUntilDone() {
 }
 runAllBtn.onclick = runUntilDone;
 
+async function refreshThumbsReport() {
+  const r = await api('/api/admin/migrate/thumbs-report');
+  thumbsReportBox.innerHTML = `
+    <span>Not worth it</span><b>${r.notWorthItCount}</b>
+    <span>Would free</span><b>${(r.bytesToFree / 1e6).toFixed(2)} MB</b>`;
+  thumbsCleanupBtn.disabled = r.notWorthItCount === 0;
+  return r;
+}
+
+thumbsCleanupBtn.addEventListener('click', async () => {
+  thumbsCleanupBtn.disabled = true;
+  try {
+    const r = await api('/api/admin/migrate/thumbs-cleanup', { method: 'POST' });
+    line(`thumbnail cleanup: cleared ${r.cleared} posts, freed ${(r.bytesFreed / 1e6).toFixed(2)} MB`);
+    await refreshThumbsReport();
+  } catch (ex) {
+    line('Error: ' + ex.message);
+    thumbsCleanupBtn.disabled = false;
+  }
+});
+
 refreshReport().catch((ex) => line('Could not load report (are you an admin? signed in?): ' + ex.message));
+refreshThumbsReport().catch((ex) => line('Could not load thumbnail report: ' + ex.message));

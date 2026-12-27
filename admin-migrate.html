@@ -23,6 +23,12 @@
 <button id="runAll">Run until done</button>
 <div id="log"></div>
 
+<hr>
+<h2>Thumbnail cleanup</h2>
+<p>Clears the stored preview image on posts that are already small/low-res enough that a dedicated thumbnail isn't worth the extra storage (matches the rule new uploads use). Videos keep their poster either way.</p>
+<div id="thumbsReportBox" class="report"></div>
+<button id="thumbsCleanup">Clear not-worth-it thumbnails</button>
+
 <script type="module" src="/admin-migrate.js"></script>
 </body>
 </html>

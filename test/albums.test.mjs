@@ -5,6 +5,7 @@ import { createSessionCookie } from '../functions/api/_lib/auth.js';
 import { onRequestGet as albumsGet, onRequestPost as albumsPost } from '../functions/api/albums.js';
 import { onRequestGet as albumGet, onRequestPatch as albumPatch, onRequestDelete as albumDelete } from '../functions/api/albums/[id].js';
 import { onRequestPost as albumPostsAdd, onRequestDelete as albumPostsRemove } from '../functions/api/albums/[id]/posts.js';
+import { onRequestGet as albumForMedia } from '../functions/api/albums/for-media.js';
 import { onRequestPatch as archivePatch } from '../functions/api/media/[id]/archive.js';
 import { onRequestPost as bulkPost } from '../functions/api/media/bulk.js';
 import { onRequestGet as photosGet } from '../functions/api/photos.js';
@@ -222,4 +223,23 @@ test('bulk remove-from-album only deletes the join row, never the underlying med
   assert.deepEqual(res.succeeded, [postId]);
   assert.ok(await e.DB.prepare('SELECT 1 AS x FROM media WHERE id = ?').bind(postId).first());
   assert.equal(await e.DB.prepare('SELECT 1 AS x FROM album_posts WHERE album_id = ? AND media_id = ?').bind(album.id, postId).first(), null);
+});
+
+test('for-media reports only the caller\'s own albums and whether each already holds the post', async () => {
+  const e = env();
+  await seedUser(e.DB, 'alice');
+  await seedUser(e.DB, 'bob');
+  const aliceCookie = await sessionCookie(e, 'alice');
+  const bobCookie = await sessionCookie(e, 'bob');
+  const postId = await seedMedia(e.DB, 'alice');
+
+  const mine = await (await albumsPost({ request: req('/api/albums', aliceCookie, { method: 'POST', body: { name: 'Mine', mediaIds: [postId] } }), env: e })).json();
+  await albumsPost({ request: req('/api/albums', aliceCookie, { method: 'POST', body: { name: 'Empty' } }), env: e });
+  await albumsPost({ request: req('/api/albums', bobCookie, { method: 'POST', body: { name: 'Bobs' } }), env: e });
+
+  const res = await (await albumForMedia({ request: req(`/api/albums/for-media?mediaId=${postId}`, aliceCookie), env: e })).json();
+  assert.equal(res.albums.length, 2);
+  assert.equal(res.albums.find((a) => a.name === 'Mine').hasItem, true);
+  assert.equal(res.albums.find((a) => a.name === 'Empty').hasItem, false);
+  assert.equal(res.albums.some((a) => a.name === 'Bobs'), false);
 });
