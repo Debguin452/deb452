@@ -197,7 +197,9 @@ test('report totals reflect real byte sums and go complete once nothing legacy r
   assert.equal(r2.migratedImages, 2);
   assert.equal(r2.legacyRowsRemaining, 0);
   assert.equal(r2.complete, true);
+  assert.equal(r2.originalStorageBytes, 3000);
   assert.equal(r2.currentStorageBytes, 1200);
+  assert.equal(r2.savedBytes, 1800);
 });
 
 test('a dedup reference row is never offered for migration — it is upgraded for free once its root migrates', async () => {

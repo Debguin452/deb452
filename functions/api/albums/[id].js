@@ -1,7 +1,6 @@
 import { enforceRateLimit } from '../_lib/ratelimit.js';
 import { getUser, json } from '../_lib/auth.js';
 import { safe } from '../_lib/safe.js';
-import { loadEngagementStats, toFeedItem } from '../photos.js';
 
 const MAX_NAME = 80;
 const PAGE_SIZE = 24;
@@ -33,15 +32,12 @@ export const onRequestGet = safe(async ({ request, env, params }) => {
       ORDER BY m.id DESC LIMIT ?`
   ).bind(id, cursor, PAGE_SIZE).all();
 
-  let items = [];
-  if (results.length) {
-    const stats = await loadEngagementStats(env, user, results.map((r) => r.id));
-    items = results.map((r) => toFeedItem(r, stats));
-  }
-
   return json({
     album: { id: album.id, owner: album.username, name: album.name, createdAt: album.created_at, updatedAt: album.updated_at },
-    items,
+    items: results.map((r) => ({
+      id: r.id, user: r.username, kind: r.kind, caption: r.caption, createdAt: r.created_at,
+      width: r.width ?? null, height: r.height ?? null, displaySize: r.original_size ?? null, trueOriginalSize: r.true_original_size ?? null,
+    })),
     nextBefore: results.length === PAGE_SIZE ? results[results.length - 1].id : null,
   });
 });
