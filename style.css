@@ -27,6 +27,18 @@
   }
 }
 
+/* An explicit theme choice (saved in settings) always wins over the OS
+   preference above — these are more specific than a bare :root, so they
+   apply regardless of source order. */
+:root[data-theme="light"] {
+  --fg: var(--ink); --bg: var(--paper); --surface: var(--paper-2); --line: #e4e4e4;
+  --accent-ink: color-mix(in srgb, var(--accent) 38%, black);
+}
+:root[data-theme="dark"] {
+  --fg: #f2f2f2; --bg: var(--ink); --surface: var(--ink-2); --line: #2b2b2b;
+  --accent-ink: color-mix(in srgb, var(--accent) 60%, white);
+}
+
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html {
@@ -42,6 +54,7 @@ body {
   font: 16px/1.5 ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   padding-bottom: env(safe-area-inset-bottom, 0px);
   -webkit-touch-callout: none; /* no long-press "save image / open link" menu */
+  user-select: none; -webkit-user-select: none; /* no native text-selection highlight on taps/long-presses */
 }
 
 input, textarea, [contenteditable] { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; }
@@ -215,6 +228,37 @@ menu { display: flex; gap: .5rem; padding: 0; margin: 1rem 0 0; list-style: none
 #viewerClose:hover { rotate: 90deg; background: rgba(255,255,255,.26); }
 #viewerClose { transition: rotate .3s var(--spring), transform .2s var(--spring), background-color .2s ease; }
 
+/* Full post detail view (photo/video + caption + love/comments), reached
+   from a friend's profile grid, with swipe/arrow navigation between posts. */
+#postViewer {
+  width: 100vw; height: 100dvh; max-width: 100vw; max-height: 100dvh; padding: 0; border-radius: 0; box-shadow: none;
+  background: rgba(10, 10, 14, .78); backdrop-filter: blur(22px) saturate(1.2);
+}
+#postViewer[open] { animation: fade .25s ease both; }
+#postViewerBody {
+  width: 100%; height: 100%; overflow-y: auto; display: flex; justify-content: center;
+  padding: calc(env(safe-area-inset-top, 0px) + 3.6rem) 0 2rem;
+  -webkit-overflow-scrolling: touch;
+}
+#postViewerBody .post { width: 100%; max-width: 480px; }
+#postViewerClose {
+  position: absolute; top: calc(env(safe-area-inset-top, 0px) + .6rem); right: .6rem; z-index: 2;
+  width: 2.6rem; height: 2.6rem; padding: 0;
+  background: rgba(255,255,255,.14); color: #fff; border-color: transparent; backdrop-filter: blur(8px);
+  transition: rotate .3s var(--spring), background-color .2s ease;
+}
+#postViewerClose:hover { rotate: 90deg; background: rgba(255,255,255,.26); }
+.postViewerNav {
+  position: absolute; top: 50%; translate: 0 -50%; z-index: 2;
+  width: 2.6rem; height: 2.6rem; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; background: rgba(255,255,255,.14); color: #fff; border-color: transparent;
+  backdrop-filter: blur(8px); transition: background-color .2s ease, opacity .2s ease;
+}
+.postViewerNav:hover { background: rgba(255,255,255,.26); }
+.postViewerNav.prev { left: .6rem; }
+.postViewerNav.next { right: .6rem; }
+.postViewerNav[hidden] { display: none; }
+
 #memories { max-width: 480px; margin: 0 auto; padding: 1rem 1rem 0; }
 #memories h3 { display: flex; align-items: center; gap: .4rem; font-size: .85rem; opacity: .7; margin: 0 0 .6rem; font-weight: 600; }
 #memories h3 .ico { color: var(--accent-ink); }
@@ -271,6 +315,14 @@ search { display: block; margin: 1rem; }
 #uploadProgress::-webkit-progress-value { background: var(--accent); border-radius: 99px; transition: width .3s var(--ease); }
 #uploadProgress::-moz-progress-bar { background: var(--accent); border-radius: 99px; }
 #uploadStage { display: block; font-size: .8rem; opacity: .7; margin-top: .35rem; }
+
+#uploadQueue { list-style: none; margin: .8rem 0 0; padding: 0; max-height: 40vh; overflow-y: auto; display: grid; gap: .5rem; }
+.queueItem { display: flex; align-items: center; gap: .6rem; }
+.queueThumb { width: 3rem; height: 3rem; border-radius: 10px; object-fit: cover; flex: none; background: var(--surface); }
+.queueCaption { flex: 1; min-width: 0; }
+.queueRemove { all: unset; cursor: pointer; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; flex: none; }
+.queueRemove:hover { background: var(--surface); }
+.queueRemove .ico { width: 1.2rem; height: 1.2rem; }
 
 #feed { max-width: 480px; margin: 0 auto; display: grid; gap: 1.6rem; padding: 0 0 2rem; }
 
@@ -351,9 +403,38 @@ search { display: block; margin: 1rem; }
 }
 #profileName { margin: 0; }
 #profilePostCount { margin: 0; opacity: .6; font-size: .9rem; }
+#profileTabs {
+  display: flex; gap: .4rem; overflow-x: auto; padding: .2rem 1rem 1rem; justify-content: center;
+}
+.profileTab {
+  all: unset; display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; white-space: nowrap;
+  font-size: .82rem; font-weight: 600; padding: .4rem .8rem; border-radius: 999px; background: var(--surface); opacity: .7;
+}
+.profileTab .ico { width: 1.05rem; height: 1.05rem; }
+.profileTab[aria-selected="true"] { opacity: 1; background: var(--accent); color: var(--on-accent); }
+#profilePostsToolbar { display: flex; justify-content: flex-end; padding: 0 1rem .5rem; }
+#profilePostsToolbar button { font-size: .82rem; }
 #profileGrid {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 0 0 2rem;
 }
+#profileGrid.selecting .profileThumb { cursor: pointer; }
+.profileThumb .selectMark {
+  position: absolute; top: .4rem; left: .4rem; width: 1.5rem; height: 1.5rem; border-radius: 50%;
+  display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.35); border: 2px solid #fff; color: transparent;
+}
+.profileThumb .selectMark .ico { width: 1rem; height: 1rem; }
+#profileGrid.selecting .profileThumb .selectMark { display: flex; }
+.profileThumb.selected .selectMark { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.profileThumb.selected img, .profileThumb.selected video { opacity: .7; }
+#profileSelectionBar {
+  position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
+  padding: .7rem 1rem calc(.7rem + env(safe-area-inset-bottom, 0px)); margin-top: -1px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px) saturate(1.4);
+  border-top: 1px solid var(--line);
+}
+#profileSelectionCount { font-size: .82rem; opacity: .7; flex: 1; min-width: 7ch; }
+.selectAction { font-size: .82rem; }
+.selectAction.danger { color: var(--danger, #e5484d); }
 .profileThumb { all: unset; aspect-ratio: 1; cursor: zoom-in; overflow: hidden; position: relative; background: var(--surface); }
 .profileThumb img, .profileThumb video {
   width: 100%; height: 100%; object-fit: cover; display: block;
@@ -370,84 +451,112 @@ search { display: block; margin: 1rem; }
 @media (hover: hover) and (pointer: fine) {
   .profileThumb:hover .thumbStats { display: flex; }
 }
+#profileLoadingMore { text-align: center; opacity: .55; font-size: .85rem; padding: 1rem 0; }
+#profileSentinel { height: 1px; }
 
-/* --- storage widget: compact, sits beside the month picker in the toolbar --- */
-#storageWidget {
-  display: flex; flex-direction: column; gap: .25rem; align-items: flex-start; justify-content: center;
-  background: none; border: 0; padding: .3rem .5rem; cursor: default; font: inherit; color: inherit;
-  margin-inline-start: auto; min-width: 7rem;
-}
-#storageText { font-size: .74rem; opacity: .65; white-space: nowrap; }
-.storageBar { display: block; width: 100%; height: 4px; border-radius: 2px; background: rgba(127,127,127,.25); overflow: hidden; }
-#storageBarFill { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width .5s var(--ease, ease); }
-
-#albumsToolbarBtn {
-  display: inline-flex; align-items: center; gap: .35rem; border: 1px solid rgba(127,127,127,.3); border-radius: .6rem;
-  background: none; color: inherit; font: inherit; font-size: .82rem; padding: .4rem .7rem; cursor: pointer;
-}
-#albumsToolbarBtn .ico { width: 1.1rem; height: 1.1rem; }
-
-/* --- album name chips shown on a post --- */
-.postAlbums { padding: .1rem 1rem 0; margin: 0; font-size: .78rem; display: flex; flex-wrap: wrap; gap: .4rem; }
-.postAlbums:empty { display: none; }
-.postAlbums button {
-  all: unset; cursor: pointer; color: var(--accent); font-weight: 600;
-}
-.postAlbums button:hover, .postAlbums button:focus-visible { text-decoration: underline; }
-
-/* --- text-input dialog (custom prompt() replacement) --- */
-#textDialogForm { display: contents; }
-#textDialogInput {
-  width: 100%; padding: .6rem .7rem; border-radius: .6rem; border: 1px solid rgba(0,0,0,.15);
-  font: inherit; font-size: .95rem; background: var(--surface, #f6f6f6); margin: .2rem 0 1.1rem; box-sizing: border-box;
-}
-
-/* --- albums list dialog --- */
-#albumsDialog, #albumDialog {
+/* --- saved collections / archived posts: same full-screen grid dialog
+   shape as the profile dialog, just with a tab row (saved) or a single
+   grid (archived) instead of a profile header. --- */
+#savedDialog, #archivedDialog, #albumsDialog {
   width: 100vw; height: 100dvh; max-width: 100vw; max-height: 100dvh; padding: 0; border-radius: 0;
   background: var(--bg); color: var(--fg);
 }
-#albumsDialog[open], #albumDialog[open] { animation: fade .25s ease both; }
-#albumsClose, #albumClose {
-  position: sticky; top: .8rem; inset-inline-start: .8rem; z-index: 2; border: 0; background: rgba(127,127,127,.15);
-  border-radius: 50%; width: 2.4rem; height: 2.4rem; display: grid; place-items: center; cursor: pointer; margin: .8rem .8rem 0;
+#savedDialog[open], #archivedDialog[open], #albumsDialog[open] { animation: fade .25s ease both; }
+#savedClose, #archivedClose, #albumsClose, #albumsBack {
+  position: sticky; top: .8rem; inset-inline-start: .8rem; z-index: 2; border: 0; background: rgba(0,0,0,.08);
+  border-radius: 50%; width: 2.4rem; height: 2.4rem; display: grid; place-items: center; cursor: pointer; margin: .8rem;
 }
-.albumsHead { display: flex; align-items: center; justify-content: space-between; padding: .5rem 1.2rem 1rem; margin-top: -2.4rem; }
-.albumsHead h2 { margin: 0; }
-#albumsGrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: .8rem; padding: 0 1rem 2rem; }
-.albumCard { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: .4rem; }
+#albumsBack { margin-inline-start: 3.6rem; margin-top: -2.8rem; }
+#savedHead, #archivedHead, #albumsHead { text-align: center; margin-top: -2rem; }
+#savedHead h2, #archivedHead h2, #albumsHead h2 { margin: 0; }
+#savedTabs { display: flex; gap: .5rem; overflow-x: auto; padding: .8rem 1rem 1rem; }
+#savedTabs button {
+  all: unset; cursor: pointer; white-space: nowrap; font-size: .85rem; font-weight: 600;
+  padding: .4rem .9rem; border-radius: 999px; background: var(--surface); opacity: .7;
+}
+#savedTabs button[aria-selected="true"] { opacity: 1; background: var(--accent); color: var(--on-accent); }
+#savedGrid, #archivedGrid, #albumGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 0 0 2rem; }
+#savedLoadingMore, #archivedLoadingMore { text-align: center; opacity: .55; font-size: .85rem; padding: 1rem 0; }
+#savedSentinel, #archivedSentinel { height: 1px; }
+
+/* --- albums: a browsable list of everyone's albums, each a card with a
+   cover photo; tapping one drills into its items (reusing #albumGrid). --- */
+#newAlbumForm { display: flex; gap: .5rem; padding: 0 1rem .8rem; }
+#newAlbumForm input { flex: 1; }
+#albumsList { display: grid; grid-template-columns: repeat(2, 1fr); gap: .8rem; padding: 0 1rem 2rem; }
+.albumCard {
+  all: unset; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: .4rem;
+  text-align: center; background: var(--surface); border-radius: 16px; padding: .7rem .6rem .9rem;
+  transition: transform .2s var(--spring), background-color .2s ease;
+}
+.albumCard:hover { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.albumCard:active { transform: scale(.97); }
 .albumCover {
-  aspect-ratio: 1; border-radius: .9rem; overflow: hidden; background: var(--surface);
-  display: grid; place-items: center; position: relative;
+  aspect-ratio: 1; width: 100%; border-radius: 12px; overflow: hidden; background: var(--bg);
+  display: grid; place-items: center;
 }
 .albumCover img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.albumCover .ico.big { width: 2.2rem; height: 2.2rem; opacity: .35; }
-.albumCardName { font-weight: 650; font-size: .92rem; }
-.albumCardCount { font-size: .78rem; opacity: .6; }
-
-.albumDetailHead { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .5rem 1.2rem 1rem; margin-top: -2.4rem; }
-.albumDetailHead h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.albumDetailActions { display: flex; gap: .3rem; flex: none; }
-#albumGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 0 0 2rem; }
-.albumThumb { all: unset; aspect-ratio: 1; cursor: zoom-in; overflow: hidden; position: relative; background: var(--surface); display: block; }
-.albumThumb img, .albumThumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
-.albumThumbRemove {
-  position: absolute; top: .3rem; right: .3rem; width: 1.8rem; height: 1.8rem; border-radius: 50%; border: 0;
-  background: rgba(0,0,0,.55); color: #fff; display: grid; place-items: center; cursor: pointer; backdrop-filter: blur(4px);
+.albumCover .ico { width: 2rem; height: 2rem; opacity: .4; }
+.albumCard b { font-size: .9rem; width: 100%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.albumCard span { font-size: .78rem; opacity: .6; width: 100%; text-align: center; }
+#albumOwnerActions { display: flex; gap: .6rem; justify-content: center; padding: 0 1rem .8rem; }
+#albumOwnerActions button {
+  all: unset; display: inline-flex; align-items: center; gap: .35rem; cursor: pointer;
+  font-size: .85rem; padding: .35rem .8rem; border-radius: 999px; background: var(--surface);
+}
+#albumOwnerActions .danger { color: var(--danger, #e5484d); }
+.loadMoreAlbum {
+  all: unset; display: block; text-align: center; cursor: pointer; padding: .8rem; margin: .4rem 0;
+  font-size: .85rem; font-weight: 600; color: var(--accent);
 }
 
-/* --- album picker (used from a post's "add to album" menu item) --- */
-#albumPickerList { list-style: none; margin: 0 0 .8rem; padding: 0; max-height: 50vh; overflow-y: auto; display: flex; flex-direction: column; gap: .3rem; }
-#albumPickerList button {
-  all: unset; display: flex; align-items: center; justify-content: space-between; gap: .6rem; cursor: pointer;
-  padding: .6rem .7rem; border-radius: .6rem; font: inherit;
+/* --- settings: username change, theme toggle, logout --- */
+#settingsDialog { width: min(420px, 92vw); border-radius: var(--radius); }
+#settingsClose {
+  position: absolute; top: .6rem; inset-inline-end: .6rem; border: 0; background: rgba(0,0,0,.08);
+  border-radius: 50%; width: 2.2rem; height: 2.2rem; display: grid; place-items: center; cursor: pointer;
 }
-#albumPickerList button:hover, #albumPickerList button:focus-visible { background: rgba(127,127,127,.12); }
-#albumPickerList .ico.check { width: 1.1rem; height: 1.1rem; color: var(--accent); visibility: hidden; }
-#albumPickerList button[aria-pressed="true"] .ico.check { visibility: visible; }
-#albumPickerNew { width: 100%; justify-content: center; }
-#profileLoadingMore { text-align: center; opacity: .55; font-size: .85rem; padding: 1rem 0; }
-#profileSentinel { height: 1px; }
+.settingsSection { padding: 1rem 0; border-top: 1px solid var(--line); }
+.settingsSection:first-of-type { border-top: 0; padding-top: .2rem; }
+.settingsSection h3 { margin: 0 0 .6rem; font-size: .85rem; opacity: .7; text-transform: uppercase; letter-spacing: .04em; }
+#usernameForm { display: flex; gap: .5rem; }
+#usernameForm input { flex: 1; }
+#themeToggle { display: flex; gap: .4rem; }
+.themeOpt { flex: 1; font-size: .85rem; padding: .5rem; }
+.themeOpt[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 650; }
+#settingsLogout.danger { color: var(--danger, #e5484d); }
+
+/* --- bulk add-to-album (profile multi-select) --- */
+#bulkAlbumDialog { width: min(380px, 92vw); border-radius: var(--radius); max-height: 80dvh; overflow-y: auto; }
+#bulkAlbumClose {
+  position: absolute; top: .6rem; inset-inline-end: .6rem; border: 0; background: rgba(0,0,0,.08);
+  border-radius: 50%; width: 2.2rem; height: 2.2rem; display: grid; place-items: center; cursor: pointer;
+}
+#bulkAlbumList { list-style: none; margin: 0 0 .8rem; padding: 0; display: grid; gap: .4rem; }
+#bulkAlbumList button {
+  all: unset; width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: .5rem; cursor: pointer;
+  padding: .55rem .7rem; border-radius: 12px; background: var(--surface); font-size: .88rem;
+}
+#bulkAlbumList button:hover { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+#bulkNewAlbumForm { display: flex; gap: .5rem; }
+#bulkNewAlbumForm input { flex: 1; }
+
+#collectionsPicker { width: min(380px, 92vw); border-radius: var(--radius); }
+#collectionsPickerClose {
+  position: absolute; top: .6rem; inset-inline-end: .6rem; border: 0; background: rgba(0,0,0,.08);
+  border-radius: 50%; width: 2.1rem; height: 2.1rem; display: grid; place-items: center; cursor: pointer;
+}
+#collectionsPicker h2 { margin: 0 0 .6rem; }
+#collectionsPicker h3 { margin: 1rem 0 .3rem; font-size: .8rem; text-transform: uppercase; opacity: .55; letter-spacing: .04em; }
+#collectionsPickerList, #albumsPickerList { list-style: none; margin: 0; padding: 0; max-height: 30vh; overflow-y: auto; }
+#collectionsPickerList li, #albumsPickerList li {
+  display: flex; align-items: center; gap: .7rem; padding: .5rem .2rem; border-bottom: 1px solid var(--line);
+}
+#collectionsPickerList li:last-child, #albumsPickerList li:last-child { border-bottom: 0; }
+#collectionsPickerList label, #albumsPickerList label { flex: 1; display: flex; align-items: center; gap: .6rem; cursor: pointer; }
+#collectionsPickerList .ico, #albumsPickerList .ico { width: 1.2rem; height: 1.2rem; opacity: .6; }
+#newCollectionForm, #newAlbumPickerForm { display: flex; gap: .5rem; margin-top: .4rem; }
+#newCollectionForm input, #newAlbumPickerForm input { flex: 1; }
 .heartBurst {
   position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
   animation: heartBurst .75s var(--spring) both;
@@ -501,15 +610,17 @@ search { display: block; margin: 1rem; }
 .postMedia.broken img, .postMedia.broken video { display: none; }
 
 .postActions { display: flex; gap: .6rem; align-items: center; padding: .55rem 1rem 0; }
-.loveBtn, .commentToggle, .shareBtn {
+.loveBtn, .commentToggle, .shareBtn, .saveBtn {
   all: unset; position: relative; display: inline-flex; align-items: center; gap: .4rem;
   cursor: pointer; font-size: .95rem; padding: .3rem .4rem; border-radius: 12px;
   transition: transform .2s var(--spring), background-color .2s ease;
 }
-.loveBtn:hover, .commentToggle:hover, .shareBtn:hover { background: var(--surface); }
-.loveBtn:active, .commentToggle:active, .shareBtn:active { transform: scale(.9); }
-.loveBtn:focus-visible, .commentToggle:focus-visible, .shareBtn:focus-visible { outline: 3px solid var(--accent); }
-.loveBtn .ico, .commentToggle .ico, .shareBtn .ico { width: 1.55rem; height: 1.55rem; }
+.loveBtn:hover, .commentToggle:hover, .shareBtn:hover, .saveBtn:hover { background: var(--surface); }
+.loveBtn:active, .commentToggle:active, .shareBtn:active, .saveBtn:active { transform: scale(.9); }
+.loveBtn:focus-visible, .commentToggle:focus-visible, .shareBtn:focus-visible, .saveBtn:focus-visible { outline: 3px solid var(--accent); }
+.loveBtn .ico, .commentToggle .ico, .shareBtn .ico, .saveBtn .ico { width: 1.55rem; height: 1.55rem; }
+.saveBtn .ico { transition: fill .2s ease, stroke .2s ease; }
+.saveBtn[aria-pressed="true"] .ico { fill: var(--accent); stroke: var(--accent); }
 .loveBtn .heart { transition: fill .2s ease, stroke .2s ease; }
 .loveBtn[aria-pressed="true"] .heart { fill: var(--accent); stroke: var(--accent); }
 .loveBtn.pop .heart { animation: heartPop .55s var(--spring); }
@@ -589,8 +700,14 @@ search { display: block; margin: 1rem; }
 @media (max-width: 640px) {
   #mobileBar { display: flex; }
   body { padding-bottom: calc(var(--mobile-bar-h) + env(safe-area-inset-bottom, 0px)); }
-  header #signInNav, header #logoutBtn, header #inviteBtn, header #friendsBtn { display: none; }
+  header #signInNav, header #profileBtn, header #inviteBtn, header #friendsBtn, header #albumsBtn { display: none; }
   #status { max-width: 55vw; }
+}
+
+@media (max-width: 380px) {
+  /* six mobile-bar buttons on very narrow phones: tighten spacing so nothing overflows */
+  #mobileBar button { min-width: 3.1rem; padding: .35rem .35rem; font-size: .62rem; }
+  #mobileBar #mobileUpload { width: 2.9rem; height: 2.9rem; }
 }
 
 @keyframes rise { from { opacity: 0; translate: 0 14px; } to { opacity: 1; translate: 0 0; } }

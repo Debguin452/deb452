@@ -84,12 +84,33 @@ const CREATE = [
     added_at INTEGER NOT NULL,
     PRIMARY KEY (album_id, media_id)
   )`,
+  // A user's own private saved-posts lists — unlike albums (shared,
+  // visible to everyone), a collection is only ever visible to the user
+  // who made it. "Favorites" is just a reserved collection (is_favorites
+  // = 1), auto-created on first save, rather than a separate table — see
+  // _lib/collections.js.
+  `CREATE TABLE IF NOT EXISTS collections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL REFERENCES users(username),
+    name TEXT NOT NULL,
+    is_favorites INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    UNIQUE(username, name)
+  )`,
+  `CREATE TABLE IF NOT EXISTS collection_items (
+    collection_id INTEGER NOT NULL REFERENCES collections(id),
+    media_id INTEGER NOT NULL REFERENCES media(id),
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (collection_id, media_id)
+  )`,
   'CREATE INDEX IF NOT EXISTS idx_media_ready_id ON media (id DESC)',
   'CREATE INDEX IF NOT EXISTS idx_media_user ON media (username)',
   'CREATE INDEX IF NOT EXISTS idx_comments_media ON comments (media_id, id)',
   'CREATE INDEX IF NOT EXISTS idx_guestbook_created ON guestbook (id DESC)',
   'CREATE INDEX IF NOT EXISTS idx_albums_user ON albums (username)',
   'CREATE INDEX IF NOT EXISTS idx_album_posts_media ON album_posts (media_id)',
+  'CREATE INDEX IF NOT EXISTS idx_collections_user ON collections (username)',
+  'CREATE INDEX IF NOT EXISTS idx_collection_items_media ON collection_items (media_id)',
 ];
 
 // Columns that a media row might be missing depending on which historical
@@ -351,28 +372,6 @@ async function heal(db) {
   if (added.has('manifest_sha256') && cols.has('manifest_hash')) {
     await step('copy manifest_hash', () => db.prepare('UPDATE media SET manifest_sha256 = manifest_hash WHERE manifest_sha256 IS NULL').run());
   }
-
-  // Dead columns from earlier schema generations: `size` and
-  // `manifest_hash` were superseded by `original_size` and
-  // `manifest_sha256` above (and have been, on every production shard,
-  // since whichever deploy first added those replacement columns —
-  // nothing in the app has read `size`/`manifest_hash` since). `thumbnail_of`
-  // is from an even earlier, fully abandoned design (a separate media row
-  // per thumbnail, linked by this column) that was replaced before this
-  // consolidated schema existed by storing thumbnails inline on the row
-  // itself (thumb_bytes/thumb_mime) — nothing ever reads it. Dropped only
-  // once each column has actually been seen to exist, so this is a no-op
-  // (and not an error) on any shard that never had it, including a brand
-  // new one like DB2.
-  if (cols.has('size')) {
-    await step('media: drop legacy size column', () => db.prepare('ALTER TABLE media DROP COLUMN size').run());
-  }
-  if (cols.has('manifest_hash')) {
-    await step('media: drop legacy manifest_hash column', () => db.prepare('ALTER TABLE media DROP COLUMN manifest_hash').run());
-  }
-  if (cols.has('thumbnail_of')) {
-    await step('media: drop legacy thumbnail_of column', () => db.prepare('ALTER TABLE media DROP COLUMN thumbnail_of').run());
-  }
   if (added.has('chunk_count')) {
     await step('recount chunks', () => db.prepare('UPDATE media SET chunk_count = (SELECT COUNT(*) FROM media_chunks c WHERE c.media_id = media.id) WHERE chunk_count = 0').run());
   }
@@ -407,27 +406,13 @@ async function heal(db) {
 const SCHEMA_HEALTHY_KEY = '__schema_healthy__';
 const SCHEMA_HEALTHY_TTL_SECONDS = 3600; // 1 hour
 
-// Bump this literally any time MEDIA_COLUMNS, CREATE, or anything else heal()
-// adds/changes is touched. The cache key below includes it, so a deploy that
-// adds a column can never be masked by a "healthy" flag an OLDER deploy left
-// behind — that flag was for a different key and is simply never read.
-// Getting this wrong is not cosmetic: application code (e.g. photos.js)
-// SELECTs new columns unconditionally, so a stale skip here is a hard
-// `D1_ERROR: no such column` on every request, for up to the hour-long TTL,
-// not a harmless delay. (This is exactly what happened before this comment
-// existed: `archived_at` shipped in the same deploy as this cache, which was
-// keyed without a version, so every already-"healthy" shard skipped the
-// ALTER that would have added it.)
-const SCHEMA_VERSION = 'v4-drop-legacy-cols-2026-12-27';
-
 // Scoped per shard binding name so healing one D1 database (e.g. the
 // primary `DB`) can never mark a *different* shard database (e.g. `DB2`) as
 // already healthy — each physical database needs its own heal pass and its
 // own cache entry, even though they share the same schema and the same KV
 // namespace to cache in.
 function healthyKeyFor(shardName) {
-  const base = `${SCHEMA_HEALTHY_KEY}:${SCHEMA_VERSION}`;
-  return shardName ? `${base}:${shardName}` : base;
+  return shardName ? `${SCHEMA_HEALTHY_KEY}:${shardName}` : SCHEMA_HEALTHY_KEY;
 }
 
 async function kvGet(kv, key) {
@@ -446,29 +431,11 @@ async function kvPut(kv, key, value, opts) {
   } catch { /* best-effort cache — a miss here just means next request re-heals */ }
 }
 
-async function kvDelete(kv, key) {
-  if (!kv) return;
-  try {
-    await kv.delete(key);
-  } catch { /* best-effort — force-reheal still proceeds via pendingByDb being cleared either way */ }
-}
-
-// `force: true` (used only by the admin/reheal.js escape hatch) bypasses
-// BOTH caches that normally make a repeat call a no-op: the KV "healthy"
-// flag (deleted outright, using the exact current-version key — KV has no
-// wildcard delete, so this only ever works because healthyKeyFor() is
-// deterministic) and pendingByDb, which on its own would otherwise keep
-// returning the very first (already-resolved) heal attempt this isolate
-// ever made for this exact `db` object, for as long as the isolate lives.
-export async function ensureSchema(db, kv, shardName, { force = false } = {}) {
-  if (force) {
-    pendingByDb.delete(db);
-    await kvDelete(kv, healthyKeyFor(shardName));
-  }
+export async function ensureSchema(db, kv, shardName) {
   if (!pendingByDb.has(db)) {
     const healthyKey = healthyKeyFor(shardName);
     pendingByDb.set(db, (async () => {
-      if (!force && (await kvGet(kv, healthyKey))) {
+      if (await kvGet(kv, healthyKey)) {
         report = { ok: true, actions: ['skipped — healed recently (cached)'], errors: [] };
         return;
       }

@@ -122,6 +122,30 @@ CREATE TABLE IF NOT EXISTS album_posts (
 
 CREATE INDEX IF NOT EXISTS idx_album_posts_media ON album_posts (media_id);
 
+-- A user's own private saved-posts lists (unlike albums, never visible to
+-- anyone else). "Favorites" is a reserved collection (is_favorites = 1),
+-- auto-created the first time a user saves anything — see
+-- functions/api/_lib/collections.js.
+CREATE TABLE IF NOT EXISTS collections (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  username     TEXT NOT NULL REFERENCES users(username),
+  name         TEXT NOT NULL,
+  is_favorites INTEGER NOT NULL DEFAULT 0,
+  created_at   INTEGER NOT NULL,
+  UNIQUE(username, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_collections_user ON collections (username);
+
+CREATE TABLE IF NOT EXISTS collection_items (
+  collection_id INTEGER NOT NULL REFERENCES collections(id),
+  media_id      INTEGER NOT NULL REFERENCES media(id),
+  added_at      INTEGER NOT NULL,
+  PRIMARY KEY (collection_id, media_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_collection_items_media ON collection_items (media_id);
+
 CREATE TABLE IF NOT EXISTS reactions (
   media_id   INTEGER NOT NULL REFERENCES media(id),
   username   TEXT NOT NULL REFERENCES users(username),

@@ -12,13 +12,17 @@ const landing = $('#landing');
 const loginDialog = $('#loginDialog');
 const registerDialog = $('#registerDialog');
 const app = $('#app');
-const logoutBtn = $('#logoutBtn');
+const profileBtn = $('#profileBtn');
 const signInNav = $('#signInNav');
 const inviteBtn = $('#inviteBtn');
 const mobileInvite = $('#mobileInvite');
 const feed = $('#feed');
 const viewer = $('#viewer');
 const viewerBody = $('#viewerBody');
+const postViewer = $('#postViewer');
+const postViewerBody = $('#postViewerBody');
+const postViewerPrev = $('#postViewerPrev');
+const postViewerNext = $('#postViewerNext');
 const postTpl = $('#postTemplate');
 const mobileBar = $('#mobileBar');
 const mobileUpload = $('#mobileUpload');
@@ -27,25 +31,50 @@ const fab = $('#fab');
 const memoriesSection = $('#memories');
 const memoriesReel = $('#memoriesReel');
 const monthPicker = $('#monthPicker');
-const mobileLogout = $('#mobileLogout');
+const mobileProfile = $('#mobileProfile');
 const mobileHome = $('#mobileHome');
 const friendsBtn = $('#friendsBtn');
+const albumsBtn = $('#albumsBtn');
 const mobileFriends = $('#mobileFriends');
+const mobileAlbums = $('#mobileAlbums');
 const friendsSection = $('#friendsSection');
 const friendsList = $('#friendsList');
 const profileDialog = $('#profileDialog');
-const albumsDialog = $('#albumsDialog');
-const albumDialog = $('#albumDialog');
-const albumPickerDialog = $('#albumPickerDialog');
-const albumsGrid = $('#albumsGrid');
-const albumGrid = $('#albumGrid');
 const profileGrid = $('#profileGrid');
+const profileTabs = $('#profileTabs');
+const profilePostsToolbar = $('#profilePostsToolbar');
+const profileSelectBtn = $('#profileSelectBtn');
+const profileSelectionBar = $('#profileSelectionBar');
+const settingsDialog = $('#settingsDialog');
+const bulkAlbumDialog = $('#bulkAlbumDialog');
+const themeToggle = $('#themeToggle');
 
 let filter = { month: null };
 let cursor = null;
 let me = null;
 let generation = 0;
 let loading = false;
+
+// --- theme: an explicit light/dark choice overrides the OS preference,
+// applied immediately (before login even resolves) and persisted locally,
+// since it's a per-device display setting, not account data. ---
+function applyTheme(pref) {
+  if (pref === 'light' || pref === 'dark') document.documentElement.dataset.theme = pref;
+  else delete document.documentElement.dataset.theme;
+  themeToggle?.querySelectorAll('.themeOpt').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.theme === (pref || 'system')));
+  });
+}
+let themePref = 'system';
+try { themePref = localStorage.getItem('ourphoto-theme') || 'system'; } catch {}
+applyTheme(themePref);
+themeToggle?.querySelectorAll('.themeOpt').forEach((b) => {
+  b.addEventListener('click', () => {
+    themePref = b.dataset.theme;
+    try { localStorage.setItem('ourphoto-theme', themePref); } catch {}
+    applyTheme(themePref);
+  });
+});
 
 const SHARE_ORIGIN = location.hostname.endsWith('.pages.dev') ? 'https://ourphoto.pages.dev' : location.origin;
 
@@ -117,14 +146,16 @@ function showSignedOut() {
   loadGuestbook();
   landing.hidden = false;
   app.hidden = true;
-  logoutBtn.hidden = true;
+  profileBtn.hidden = true;
   inviteBtn.hidden = true;
   mobileInvite.hidden = true;
   friendsBtn.hidden = true;
   mobileFriends.hidden = true;
+  albumsBtn.hidden = true;
+  mobileAlbums.hidden = true;
   signInNav.hidden = false;
-  setLabel(mobileLogout, 'sign in');
-  setIcon(mobileLogout, 'login');
+  setLabel(mobileProfile, 'sign in');
+  setIcon(mobileProfile, 'login');
   setLabel(mobileHome, 'home');
 }
 
@@ -134,19 +165,20 @@ function enterApp() {
   landing.hidden = true;
   app.hidden = false;
   signInNav.hidden = true;
-  logoutBtn.hidden = false;
+  profileBtn.hidden = false;
   inviteBtn.hidden = false;
   mobileInvite.hidden = false;
   friendsBtn.hidden = false;
   mobileFriends.hidden = false;
-  setLabel(mobileLogout, 'log out');
-  setIcon(mobileLogout, 'logout');
+  albumsBtn.hidden = false;
+  mobileAlbums.hidden = false;
+  setLabel(mobileProfile, 'profile');
+  setIcon(mobileProfile, 'user');
   setLabel(mobileHome, 'feed');
   toast(`hey ${me}, welcome back`);
   loadMore(true);
   loadMemories();
   initNotifications();
-  loadStorageWidget();
   handleDeepLink();
 }
 
@@ -202,11 +234,16 @@ $('#registerForm').addEventListener('submit', async (e) => {
   enterApp();
 });
 
-logoutBtn.addEventListener('click', doLogout);
-mobileLogout.addEventListener('click', () => (me ? doLogout() : loginDialog.showModal()));
+profileBtn.addEventListener('click', () => (me ? openProfile(me) : loginDialog.showModal()));
+mobileProfile.addEventListener('click', () => (me ? openProfile(me) : loginDialog.showModal()));
 mobileUpload.addEventListener('click', () => (me ? composeDialog.showModal() : loginDialog.showModal()));
 fab.addEventListener('click', () => composeDialog.showModal());
 $('#composeClose').addEventListener('click', () => composeDialog.close());
+composeDialog.addEventListener('close', () => {
+  uploadQueue.forEach((q) => URL.revokeObjectURL(q.objectUrl));
+  uploadQueue = [];
+  renderUploadQueue();
+});
 function showAppView(view) {
   const onFeed = view === 'feed';
   memoriesSection.hidden = !onFeed || !!filter.month || !hasMemories;
@@ -224,6 +261,7 @@ function showAppView(view) {
 
 mobileHome.addEventListener('click', () => showAppView('feed'));
 mobileFriends.addEventListener('click', () => showAppView('friends'));
+mobileAlbums.addEventListener('click', () => openAlbums());
 friendsBtn.addEventListener('click', () => showAppView('friends'));
 
 let friendsLoaded = false;
@@ -316,6 +354,11 @@ function openProfile(user) {
   const initial = $('#profileInitial');
   initial.textContent = user.charAt(0);
   $('#profileName').textContent = user;
+  exitSelection();
+  const isMe = user === me;
+  profileTabs.hidden = !isMe;
+  profilePostsToolbar.hidden = !isMe;
+  profileTabs.querySelectorAll('.profileTab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === 'posts')));
   const cached = friendsCache.find((u) => u.user === user);
   const count = $('#profilePostCount');
   if (cached) count.textContent = `${cached.postCount} post${cached.postCount === 1 ? '' : 's'}`;
@@ -323,8 +366,76 @@ function openProfile(user) {
   setPip($('#profilePip'), 'thinking');
   profileGrid.setAttribute('aria-busy', 'true');
   showProfileSkeletons();
-  profileState = { user, cursor: null, loading: false, gen: (profileState?.gen || 0) + 1 };
+  profileState = { user, cursor: null, loading: false, gen: (profileState?.gen || 0) + 1, items: [] };
   loadProfilePage(true);
+}
+
+// Shared by the friend-profile grid and the saved/archived/album grids — a
+// square thumbnail that opens the swipeable post-detail viewer against
+// whichever items array it was handed.
+// Bulk-selection mode for the signed-in user's own "posts" grid in their
+// Profile — entered via the "select" button there, never active elsewhere
+// (saved/archived/album grids never turn it on, so buildGridThumb's click
+// branch below is only ever live when profileGrid itself is selecting).
+let selection = null; // { ids: Set<number> }
+
+function updateSelectionBar() {
+  if (!selection) return;
+  const n = selection.ids.size;
+  $('#profileSelectionCount').textContent = n ? `${n} selected` : 'tap posts to select';
+  $('#selectAddAlbum').disabled = n === 0;
+  $('#selectArchive').disabled = n === 0;
+  $('#selectDelete').disabled = n === 0;
+}
+
+function enterSelection() {
+  selection = { ids: new Set() };
+  profileGrid.classList.add('selecting');
+  profileSelectionBar.hidden = false;
+  setLabel(profileSelectBtn, 'cancel');
+  updateSelectionBar();
+}
+
+function exitSelection() {
+  if (!selection) return;
+  selection = null;
+  profileGrid.classList.remove('selecting');
+  profileGrid.querySelectorAll('.profileThumb.selected').forEach((t) => t.classList.remove('selected'));
+  profileSelectionBar.hidden = true;
+  setLabel(profileSelectBtn, 'select');
+}
+
+function buildGridThumb(item, itemsArray, index) {
+  const thumb = document.createElement('button');
+  thumb.type = 'button';
+  thumb.className = 'profileThumb';
+  thumb.dataset.id = item.id;
+  const src = `/api/media/${item.id}`;
+  const stats = `
+    <span class="thumbStats">
+      <span><svg class="ico"><use href="#i-heart"/></svg>${item.loveCount || 0}</span>
+      <span><svg class="ico"><use href="#i-comment"/></svg>${item.commentCount || 0}</span>
+    </span>`;
+  if (item.kind === 'video') {
+    thumb.innerHTML = `<video src="${src}#t=0.1" muted playsinline preload="metadata"></video><span class="videoMark" role="img" aria-label="video"><svg class="ico"><use href="#i-video"/></svg></span>${stats}`;
+  } else {
+    thumb.innerHTML = `<img src="${src}" alt="${escapeHtml(item.caption || '')}" loading="lazy">${stats}`;
+  }
+  thumb.insertAdjacentHTML('beforeend', '<span class="selectMark"><svg class="ico"><use href="#i-check"/></svg></span>');
+  const el = thumb.querySelector('img, video');
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  el.addEventListener('dragstart', (e) => e.preventDefault());
+  thumb.addEventListener('click', () => {
+    if (selection && thumb.closest('#profileGrid')) {
+      const id = item.id;
+      if (selection.ids.has(id)) { selection.ids.delete(id); thumb.classList.remove('selected'); }
+      else { selection.ids.add(id); thumb.classList.add('selected'); }
+      updateSelectionBar();
+      return;
+    }
+    openPostViewer(itemsArray, index);
+  });
+  return thumb;
 }
 
 async function loadProfilePage(first = false) {
@@ -375,25 +486,9 @@ async function loadProfilePage(first = false) {
 
   if (first) profileGrid.innerHTML = '';
   for (const item of data.items) {
-    const thumb = document.createElement('button');
-    thumb.type = 'button';
-    thumb.className = 'profileThumb';
-    const src = `/api/media/${item.id}`;
-    const stats = `
-      <span class="thumbStats">
-        <span><svg class="ico"><use href="#i-heart"/></svg>${item.loveCount}</span>
-        <span><svg class="ico"><use href="#i-comment"/></svg>${item.commentCount}</span>
-      </span>`;
-    if (item.kind === 'video') {
-      thumb.innerHTML = `<video src="${src}#t=0.1" muted playsinline preload="metadata"></video><span class="videoMark" role="img" aria-label="video"><svg class="ico"><use href="#i-video"/></svg></span>${stats}`;
-    } else {
-      thumb.innerHTML = `<img src="${src}" alt="${escapeHtml(item.caption || '')}" loading="lazy">${stats}`;
-    }
-    const el = thumb.querySelector('img, video');
-    el.addEventListener('contextmenu', (e) => e.preventDefault());
-    el.addEventListener('dragstart', (e) => e.preventDefault());
-    thumb.addEventListener('click', () => openViewer(item, src));
-    profileGrid.appendChild(thumb);
+    const itemIndex = profileState.items.length;
+    profileState.items.push(item);
+    profileGrid.appendChild(buildGridThumb(item, profileState.items, itemIndex));
   }
   state.cursor = data.nextCursor;
   if (first) {
@@ -410,305 +505,692 @@ async function loadProfilePage(first = false) {
 }
 
 $('#profileClose').addEventListener('click', () => profileDialog.close());
-profileDialog.addEventListener('close', () => { profileGrid.innerHTML = ''; profileState = null; $('#profilePostCount').textContent = ''; });
+profileDialog.addEventListener('close', () => { exitSelection(); profileGrid.innerHTML = ''; profileState = null; $('#profilePostCount').textContent = ''; });
 
-// --- custom text-input dialog (prompt() replacement, used for naming and
-// renaming albums) — same resolve-on-any-dismissal shape as askConfirm.
-const textDialogEl = $('#textDialog');
-function askText({ title, placeholder = '', value = '', confirmLabel = 'save' }) {
-  return new Promise((resolve) => {
-    $('#textDialogTitle').textContent = title;
-    const input = $('#textDialogInput');
-    input.placeholder = placeholder;
-    input.value = value;
-    $('#textDialogOk').textContent = confirmLabel;
+// --- saved collections (Favorites + any named collections) ---
+const savedDialog = $('#savedDialog');
+const savedTabs = $('#savedTabs');
+const savedGrid = $('#savedGrid');
+let savedState = null; // { collection, cursor, loading, gen, items: [] }
+const savedSentinelObserver = new IntersectionObserver((entries) => {
+  if (entries[0].isIntersecting && savedState && savedState.cursor && !savedState.loading) loadSavedPage();
+}, { rootMargin: '600px 0px' });
+savedSentinelObserver.observe($('#savedSentinel'));
 
-    let decided = false;
-    const finish = (result) => {
-      if (decided) return;
-      decided = true;
-      form.removeEventListener('submit', onSubmit);
-      cancelBtn.removeEventListener('click', onCancel);
-      textDialogEl.removeEventListener('close', onClose);
-      resolve(result);
-    };
-    const form = $('#textDialogForm');
-    const cancelBtn = $('#textDialogCancel');
-    const onSubmit = (e) => { e.preventDefault(); const v = input.value.trim(); finish(v || null); textDialogEl.close(); };
-    const onCancel = () => { finish(null); textDialogEl.close(); };
-    const onClose = () => finish(null);
+profileTabs.querySelector('[data-tab="favorites"]').addEventListener('click', () => { profileDialog.close(); openSaved(); });
 
-    form.addEventListener('submit', onSubmit);
-    cancelBtn.addEventListener('click', onCancel);
-    textDialogEl.addEventListener('close', onClose);
-    textDialogEl.showModal();
-    input.focus();
-    input.select();
-  });
-}
-
-// --- storage usage widget: real measured bytes only — see /api/storage.js.
-// Shows a percentage/bar only when the admin has configured a known cap;
-// otherwise it's usage-only, with no invented total.
-async function loadStorageWidget() {
-  const widget = $('#storageWidget');
+async function openSaved() {
+  savedDialog.showModal();
+  savedTabs.innerHTML = '';
+  savedGrid.setAttribute('aria-busy', 'true');
+  savedGrid.innerHTML = Array.from({ length: 9 }, (_, i) => `<span class="skTile shim" style="--i:${i}" aria-hidden="true"></span>`).join('');
+  let collections = [];
   try {
-    const r = await fetch('/api/storage');
-    if (!r.ok) return;
-    const data = await r.json();
-    const used = formatBytes(data.usedBytes) || '0 B';
-    if (data.capIsEstimate && data.totalCapBytes) {
-      const total = formatBytes(data.totalCapBytes);
-      $('#storageText').textContent = `${used} / ~${total}`;
-      $('#storageBarFill').style.width = `${Math.min(100, data.percentUsed)}%`;
-      widget.title = `${data.percentUsed}% used (estimate — ${total} assumes Cloudflare's current Free-tier D1 limit per shard)`;
-    } else {
-      $('#storageText').textContent = `${used} used`;
-      $('#storageBarFill').style.width = '0%';
-      widget.title = 'Total account storage allowance isn\u2019t verifiable from here — showing actual stored bytes only.';
-    }
-    widget.hidden = false;
-  } catch { /* storage widget is a nice-to-have — never block the app over it */ }
+    const r = await fetch('/api/collections');
+    if (r.ok) collections = (await r.json()).collections;
+  } catch {}
+  if (!collections.length) collections = [{ id: null, name: 'Favorites', isFavorites: true }];
+  savedTabs.innerHTML = collections.map((c) => `<button type="button" role="tab" data-id="${c.id}">${escapeHtml(c.name)}</button>`).join('');
+  savedTabs.querySelectorAll('button').forEach((btn, i) => btn.addEventListener('click', () => selectSavedTab(collections, i)));
+  selectSavedTab(collections, 0);
 }
 
-// --- albums ---
-let albumsCache = [];
-
-async function openAlbums() {
-  albumsDialog.showModal();
-  albumsGrid.setAttribute('aria-busy', 'true');
-  albumsGrid.innerHTML = Array.from({ length: 4 }, (_, i) => `<span class="skTile shim" style="--i:${i}" aria-hidden="true"></span>`).join('');
-  try {
-    const r = await fetch('/api/albums');
-    const data = r.ok ? await r.json() : { albums: [] };
-    albumsCache = data.albums;
-  } catch { albumsCache = []; }
-  albumsGrid.setAttribute('aria-busy', 'false');
-  renderAlbumsGrid();
+function selectSavedTab(collections, i) {
+  savedTabs.querySelectorAll('button').forEach((b, bi) => b.setAttribute('aria-selected', String(bi === i)));
+  const collection = collections[i];
+  savedGrid.setAttribute('aria-busy', 'true');
+  savedGrid.innerHTML = Array.from({ length: 9 }, (_, j) => `<span class="skTile shim" style="--i:${j}" aria-hidden="true"></span>`).join('');
+  savedState = { collection, cursor: null, loading: false, gen: (savedState?.gen || 0) + 1, items: [] };
+  loadSavedPage(true);
 }
 
-function renderAlbumsGrid() {
-  albumsGrid.innerHTML = '';
-  if (!albumsCache.length) {
-    albumsGrid.replaceChildren(buildState({
-      expression: 'sleeping',
-      title: 'no albums yet',
-      text: 'Create one to start organizing memories into collections.',
+async function loadSavedPage(first = false) {
+  const state = savedState;
+  if (!state || state.loading) return;
+  if (!state.collection.id) {
+    savedGrid.setAttribute('aria-busy', 'false');
+    savedGrid.replaceChildren(buildState({
+      expression: 'sleeping', title: 'nothing saved yet',
+      text: 'Hold the bookmark button on a post to save it here.',
     }));
     return;
   }
-  for (const album of albumsCache) {
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'albumCard';
-    const cover = album.coverMediaId
-      ? `<img src="/api/media/${album.coverMediaId}/thumb" alt="" loading="lazy">`
-      : '<svg class="ico big"><use href="#i-albums"/></svg>';
-    card.innerHTML = `
-      <span class="albumCover">${cover}</span>
-      <span class="albumCardName"></span>
-      <span class="albumCardCount">${album.postCount} post${album.postCount === 1 ? '' : 's'}</span>`;
-    card.querySelector('.albumCardName').textContent = album.name;
-    card.addEventListener('click', () => openAlbum(album.id, album.name));
-    albumsGrid.appendChild(card);
-  }
-}
-
-$('#albumsToolbarBtn').addEventListener('click', openAlbums);
-$('#albumsClose').addEventListener('click', () => albumsDialog.close());
-$('#newAlbumBtn').addEventListener('click', async () => {
-  const name = await askText({ title: 'new album', placeholder: 'e.g. Travel, Family, 2026', confirmLabel: 'create' });
-  if (!name) return;
-  try {
-    const r = await fetch('/api/albums', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }),
-    });
-    if (!r.ok) throw new Error();
-    toast(`"${name}" created`, 2400, 'happy');
-    openAlbums();
-  } catch { toast('couldn\u2019t create that album \u2014 try again'); }
-});
-
-// --- one album's contents ---
-let albumState = null;
-const albumSentinelObserver = new IntersectionObserver((entries) => {
-  if (entries[0].isIntersecting && albumState && albumState.cursor && !albumState.loading) loadAlbumPage();
-}, { rootMargin: '600px 0px' });
-albumSentinelObserver.observe($('#albumSentinel'));
-
-function openAlbum(id, name) {
-  albumDialog.showModal();
-  $('#albumDetailName').textContent = name;
-  albumGrid.setAttribute('aria-busy', 'true');
-  albumGrid.innerHTML = Array.from({ length: 6 }, (_, i) => `<span class="skTile shim" style="--i:${i}" aria-hidden="true"></span>`).join('');
-  albumState = { id, name, cursor: null, loading: false, gen: (albumState?.gen || 0) + 1 };
-  loadAlbumPage(true);
-}
-
-async function loadAlbumPage(first = false) {
-  const state = albumState;
-  if (!state || state.loading) return;
   state.loading = true;
   const gen = state.gen;
-  if (!first) $('#albumLoadingMore').hidden = false;
+  if (!first) $('#savedLoadingMore').hidden = false;
 
-  const url = new URL(`/api/albums/${state.id}`, location.origin);
-  if (state.cursor) url.searchParams.set('before', state.cursor);
+  const url = new URL(`/api/collections/${state.collection.id}`, location.origin);
+  if (state.cursor) url.searchParams.set('cursor', state.cursor);
 
   let data = null;
-  try { const r = await fetch(url); if (r.ok) data = await r.json(); } catch {}
+  try {
+    const r = await fetch(url);
+    if (r.ok) data = await r.json();
+  } catch {}
 
-  if (!albumState || albumState.gen !== gen) return;
+  if (!savedState || savedState.gen !== gen) return;
   state.loading = false;
-  $('#albumLoadingMore').hidden = true;
-  albumGrid.setAttribute('aria-busy', 'false');
+  $('#savedLoadingMore').hidden = true;
+  savedGrid.setAttribute('aria-busy', 'false');
 
   if (!data) {
     if (first) {
-      albumGrid.replaceChildren(buildState({
-        expression: 'confused', title: 'couldn\u2019t load this album', text: 'The posts are safe. Try again.',
-        actions: [{ label: 'try again', icon: 'retry', primary: true, onClick: () => { state.loading = false; loadAlbumPage(true); } }],
+      savedGrid.replaceChildren(buildState({
+        expression: !navigator.onLine ? 'sad' : 'confused',
+        title: !navigator.onLine ? 'you\u2019re offline' : 'couldn\u2019t load this',
+        text: 'Try again in a moment.',
+        actions: [{ label: 'try again', icon: 'retry', primary: true, onClick: () => loadSavedPage(true) }],
       }));
     }
     return;
   }
 
-  $('#albumDetailName').textContent = data.album.name;
-  state.name = data.album.name;
-  if (first) albumGrid.innerHTML = '';
+  if (first) savedGrid.innerHTML = '';
   for (const item of data.items) {
-    const thumb = document.createElement('div');
-    thumb.className = 'albumThumb';
-    const src = `/api/media/${item.id}`;
-    thumb.innerHTML = item.kind === 'video'
-      ? `<video src="${src}#t=0.1" muted playsinline preload="metadata"></video>`
-      : `<img src="/api/media/${item.id}/thumb" alt="" loading="lazy">`;
-    const open = document.createElement('button');
-    open.type = 'button'; open.style.cssText = 'all:unset;position:absolute;inset:0;cursor:zoom-in;';
-    open.setAttribute('aria-label', 'open');
-    open.addEventListener('click', () => openViewer(item, src));
-    thumb.appendChild(open);
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'albumThumbRemove';
-    remove.setAttribute('aria-label', 'remove from album');
-    remove.innerHTML = '<svg class="ico"><use href="#i-close"/></svg>';
-    remove.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      const sure = await askConfirm({ title: 'remove from album?', message: 'the post itself won\u2019t be deleted.', confirmLabel: 'remove' });
-      if (!sure) return;
-      try {
-        await fetch(`/api/albums/${state.id}/posts`, {
-          method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mediaIds: [item.id] }),
-        });
-        thumb.remove();
-      } catch { toast('couldn\u2019t remove that \u2014 try again'); }
-    });
-    thumb.appendChild(remove);
-    albumGrid.appendChild(thumb);
+    const itemIndex = state.items.length;
+    state.items.push(item);
+    savedGrid.appendChild(buildGridThumb(item, state.items, itemIndex));
   }
-  state.cursor = data.nextBefore;
+  state.cursor = data.nextCursor;
   if (first && !data.items.length) {
-    albumGrid.replaceChildren(buildState({ expression: 'sleeping', title: 'nothing in here yet', text: 'Add posts to this album from a post\u2019s menu.' }));
+    savedGrid.replaceChildren(buildState({
+      expression: 'sleeping', title: 'nothing saved here yet',
+      text: 'Hold the bookmark button on a post to save it to a collection.',
+    }));
   }
 }
 
-$('#albumClose').addEventListener('click', () => albumDialog.close());
-albumDialog.addEventListener('close', () => { albumGrid.innerHTML = ''; albumState = null; });
+$('#savedClose').addEventListener('click', () => savedDialog.close());
+savedDialog.addEventListener('close', () => { savedGrid.innerHTML = ''; savedTabs.innerHTML = ''; savedState = null; });
 
-$('#albumRenameBtn').addEventListener('click', async () => {
-  if (!albumState) return;
-  const name = await askText({ title: 'rename album', value: albumState.name, confirmLabel: 'rename' });
-  if (!name) return;
-  try {
-    await fetch(`/api/albums/${albumState.id}`, {
-      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }),
-    });
-    $('#albumDetailName').textContent = name;
-    albumState.name = name;
-  } catch { toast('couldn\u2019t rename that \u2014 try again'); }
+// --- archived posts (own only) ---
+const archivedDialog = $('#archivedDialog');
+const archivedGrid = $('#archivedGrid');
+let archivedState = null;
+const archivedSentinelObserver = new IntersectionObserver((entries) => {
+  if (entries[0].isIntersecting && archivedState && archivedState.cursor && !archivedState.loading) loadArchivedPage();
+}, { rootMargin: '600px 0px' });
+archivedSentinelObserver.observe($('#archivedSentinel'));
+
+profileTabs.querySelector('[data-tab="archived"]').addEventListener('click', () => { profileDialog.close(); openArchived(); });
+profileTabs.querySelector('[data-tab="albums"]').addEventListener('click', () => { profileDialog.close(); openAlbums(me); });
+profileTabs.querySelector('[data-tab="settings"]').addEventListener('click', () => { profileDialog.close(); openSettings(); });
+profileTabs.querySelector('[data-tab="posts"]').addEventListener('click', () => {
+  profileTabs.querySelectorAll('.profileTab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === 'posts')));
 });
 
-$('#albumDeleteBtn').addEventListener('click', async () => {
-  if (!albumState) return;
-  const sure = await askConfirm({
-    title: 'delete this album?', message: 'posts stay exactly where they are \u2014 only the album itself goes away.',
-    confirmLabel: 'delete', danger: true,
+profileSelectBtn.addEventListener('click', () => (selection ? exitSelection() : enterSelection()));
+$('#selectCancel').addEventListener('click', exitSelection);
+
+$('#selectArchive').addEventListener('click', async () => {
+  if (!selection || !selection.ids.size) return;
+  const ids = [...selection.ids];
+  const ok = await askConfirm({
+    title: `archive ${ids.length} post${ids.length === 1 ? '' : 's'}?`,
+    message: 'They\u2019ll leave your posts grid but you can bring them back anytime from Archived.',
+    confirmLabel: 'archive',
   });
-  if (!sure) return;
+  if (!ok) return;
   try {
-    await fetch(`/api/albums/${albumState.id}`, { method: 'DELETE' });
-    albumDialog.close();
-    toast('album deleted');
-  } catch { toast('couldn\u2019t delete that \u2014 try again'); }
+    const r = await fetch('/api/media/bulk', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'archive', mediaIds: ids }),
+    });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(body.error || 'failed');
+    for (const id of body.succeeded || []) profileGrid.querySelector(`.profileThumb[data-id="${id}"]`)?.remove();
+    toast(`archived ${(body.succeeded || []).length} post${(body.succeeded || []).length === 1 ? '' : 's'}`);
+    exitSelection();
+  } catch {
+    toast('couldn\u2019t archive those \u2014 try again');
+  }
 });
 
-// --- "add to album" picker, opened from a post's menu ---
-let albumPickerMediaId = null;
-async function openAlbumPicker(mediaId) {
-  albumPickerMediaId = mediaId;
-  albumPickerDialog.showModal();
-  const list = $('#albumPickerList');
-  list.innerHTML = '<li class="skCount shim" aria-hidden="true"></li>';
+$('#selectDelete').addEventListener('click', async () => {
+  if (!selection || !selection.ids.size) return;
+  const ids = [...selection.ids];
+  const ok = await askConfirm({
+    title: `delete ${ids.length} post${ids.length === 1 ? '' : 's'}?`,
+    message: 'This can\u2019t be undone.',
+    confirmLabel: 'delete',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    const r = await fetch('/api/media/bulk', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'delete', mediaIds: ids }),
+    });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(body.error || 'failed');
+    for (const id of body.succeeded || []) profileGrid.querySelector(`.profileThumb[data-id="${id}"]`)?.remove();
+    toast(`deleted ${(body.succeeded || []).length} post${(body.succeeded || []).length === 1 ? '' : 's'}`);
+    exitSelection();
+  } catch {
+    toast('couldn\u2019t delete those \u2014 try again');
+  }
+});
+
+async function bulkAddToAlbum(albumId, albumName) {
+  if (!selection || !selection.ids.size) return;
+  const ids = [...selection.ids];
+  const errEl = $('#bulkAlbumError');
+  errEl.textContent = '';
+  try {
+    const r = await fetch('/api/media/bulk', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'add-to-album', mediaIds: ids, ...(albumId ? { albumId } : { albumName }) }),
+    });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) { errEl.textContent = body.error || 'couldn\u2019t add those \u2014 try again.'; return; }
+    toast(`added ${(body.succeeded || []).length} post${(body.succeeded || []).length === 1 ? '' : 's'} to album`);
+    bulkAlbumDialog.close();
+    exitSelection();
+  } catch {
+    errEl.textContent = 'couldn\u2019t add those \u2014 try again.';
+  }
+}
+
+$('#selectAddAlbum').addEventListener('click', async () => {
+  if (!selection || !selection.ids.size) return;
+  bulkAlbumDialog.showModal();
+  $('#bulkAlbumTitle').textContent = `add ${selection.ids.size} post${selection.ids.size === 1 ? '' : 's'} to album`;
+  $('#bulkAlbumError').textContent = '';
+  const list = $('#bulkAlbumList');
+  list.innerHTML = '<li>loading\u2026</li>';
   try {
     const r = await fetch('/api/albums');
-    const data = r.ok ? await r.json() : { albums: [] };
-    albumsCache = data.albums;
-  } catch { albumsCache = []; }
-  list.innerHTML = '';
-  if (!albumsCache.length) {
-    const li = document.createElement('li');
-    li.textContent = 'no albums yet \u2014 create one below.';
-    li.style.cssText = 'opacity:.6;font-size:.85rem;padding:.4rem .7rem;';
-    list.appendChild(li);
+    const albums = r.ok ? (await r.json()).albums.filter((a) => a.owner === me) : [];
+    list.innerHTML = albums.length
+      ? albums.map((a) => `<li><button type="button" data-id="${a.id}"><svg class="ico"><use href="#i-album"/></svg><span>${escapeHtml(a.name)}</span></button></li>`).join('')
+      : '<li>no albums yet \u2014 make one below</li>';
+    list.querySelectorAll('button[data-id]').forEach((b) => b.addEventListener('click', () => bulkAddToAlbum(Number(b.dataset.id))));
+  } catch {
+    list.innerHTML = '';
+    $('#bulkAlbumError').textContent = 'couldn\u2019t load your albums \u2014 try again.';
   }
-  for (const album of albumsCache) {
-    const li = document.createElement('li');
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.innerHTML = `<span></span><svg class="ico check"><use href="#i-check"/></svg>`;
-    btn.querySelector('span').textContent = album.name;
-    btn.addEventListener('click', async () => {
-      try {
-        await fetch(`/api/albums/${album.id}/posts`, {
-          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mediaIds: [albumPickerMediaId] }),
-        });
-        btn.setAttribute('aria-pressed', 'true');
-        toast(`added to "${album.name}"`, 2200, 'happy');
-      } catch { toast('couldn\u2019t add that \u2014 try again'); }
-    });
-    li.appendChild(btn);
-    list.appendChild(li);
-  }
-}
-$('#albumPickerClose').addEventListener('click', () => albumPickerDialog.close());
-$('#albumPickerNew').addEventListener('click', async () => {
-  const name = await askText({ title: 'new album', placeholder: 'e.g. Travel, Family, 2026', confirmLabel: 'create & add' });
-  if (!name || !albumPickerMediaId) return;
-  try {
-    await fetch('/api/albums', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, mediaIds: [albumPickerMediaId] }),
-    });
-    toast(`"${name}" created and post added`, 2600, 'happy');
-    albumPickerDialog.close();
-  } catch { toast('couldn\u2019t create that album \u2014 try again'); }
 });
 
-// --- archive (from a post's menu) ---
-async function archivePostFromMenu(id, article) {
-  article.classList.add('removing');
+$('#bulkNewAlbumForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $('#bulkNewAlbumName').value.trim();
+  if (!name) return;
+  $('#bulkNewAlbumName').value = '';
+  bulkAddToAlbum(null, name);
+});
+$('#bulkAlbumClose').addEventListener('click', () => bulkAlbumDialog.close());
+
+// --- settings: username change, logout (theme toggle is wired near boot) ---
+function openSettings() {
+  $('#newUsername').value = '';
+  $('#usernameError').textContent = '';
+  settingsDialog.showModal();
+}
+
+$('#settingsClose').addEventListener('click', () => settingsDialog.close());
+
+$('#usernameForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errEl = $('#usernameError');
+  const next = $('#newUsername').value.trim().toLowerCase();
+  errEl.textContent = '';
+  if (!next) return;
   try {
-    const r = await fetch(`/api/media/${id}/archive`, {
-      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ archived: true }),
+    const r = await fetch('/api/account/username', {
+      method: 'PATCH', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: next }),
     });
-    if (!r.ok) throw new Error();
-    article.remove();
-    toast('archived \u2014 find it later in your archive', 3000, 'happy');
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) { errEl.textContent = body.error || 'couldn\u2019t change that \u2014 try again.'; return; }
+    me = body.user;
+    $('#newUsername').value = '';
+    toast(`you\u2019re now @${me}`);
+    settingsDialog.close();
   } catch {
-    article.classList.remove('removing');
-    toast('couldn\u2019t archive that \u2014 try again');
+    errEl.textContent = 'couldn\u2019t reach the server \u2014 try again.';
+  }
+});
+
+$('#settingsLogout').addEventListener('click', () => { settingsDialog.close(); doLogout(); });
+
+async function openArchived() {
+  archivedDialog.showModal();
+  archivedGrid.setAttribute('aria-busy', 'true');
+  archivedGrid.innerHTML = Array.from({ length: 9 }, (_, i) => `<span class="skTile shim" style="--i:${i}" aria-hidden="true"></span>`).join('');
+  archivedState = { cursor: null, loading: false, gen: (archivedState?.gen || 0) + 1, items: [] };
+  loadArchivedPage(true);
+}
+
+async function loadArchivedPage(first = false) {
+  const state = archivedState;
+  if (!state || state.loading) return;
+  state.loading = true;
+  const gen = state.gen;
+  if (!first) $('#archivedLoadingMore').hidden = false;
+
+  const url = new URL('/api/photos', location.origin);
+  url.searchParams.set('user', me);
+  url.searchParams.set('archived', '1');
+  if (state.cursor) url.searchParams.set('cursor', state.cursor);
+
+  let data = null;
+  try {
+    const r = await fetch(url);
+    if (r.ok) data = await r.json();
+  } catch {}
+
+  if (!archivedState || archivedState.gen !== gen) return;
+  state.loading = false;
+  $('#archivedLoadingMore').hidden = true;
+  archivedGrid.setAttribute('aria-busy', 'false');
+
+  if (!data) {
+    if (first) {
+      archivedGrid.replaceChildren(buildState({
+        expression: !navigator.onLine ? 'sad' : 'confused',
+        title: !navigator.onLine ? 'you\u2019re offline' : 'couldn\u2019t load this',
+        text: 'Try again in a moment.',
+        actions: [{ label: 'try again', icon: 'retry', primary: true, onClick: () => loadArchivedPage(true) }],
+      }));
+    }
+    return;
+  }
+
+  if (first) archivedGrid.innerHTML = '';
+  for (const item of data.items) {
+    const itemIndex = state.items.length;
+    state.items.push(item);
+    archivedGrid.appendChild(buildGridThumb(item, state.items, itemIndex));
+  }
+  state.cursor = data.nextCursor;
+  if (first && !data.items.length) {
+    archivedGrid.replaceChildren(buildState({
+      expression: 'sleeping', title: 'nothing archived',
+      text: 'Archive a post from its \u2026 menu and it\u2019ll show up here, hidden from everyone else.',
+    }));
   }
 }
+
+$('#archivedClose').addEventListener('click', () => archivedDialog.close());
+archivedDialog.addEventListener('close', () => { archivedGrid.innerHTML = ''; archivedState = null; });
+
+// --- save/favorite button + the "save to a collection or album" picker ---
+// A tap quick-saves to Favorites (matches the love button's one-tap feel);
+// a long-press (or right-click on desktop) opens the full picker so a post
+// can go into a specific named collection or shared album instead.
+const collectionsPicker = $('#collectionsPicker');
+const collectionsPickerList = $('#collectionsPickerList');
+const albumsPickerList = $('#albumsPickerList');
+const LONG_PRESS_MS = 480;
+
+function wireSaveButton(btn, mediaId) {
+  let pressTimer = null;
+  let longPressed = false;
+  const start = () => {
+    longPressed = false;
+    pressTimer = setTimeout(() => {
+      longPressed = true;
+      pressTimer = null;
+      if (navigator.vibrate) navigator.vibrate(12);
+      openCollectionsPicker(mediaId, btn);
+    }, LONG_PRESS_MS);
+  };
+  const cancel = () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } };
+  btn.addEventListener('pointerdown', start);
+  btn.addEventListener('pointerup', cancel);
+  btn.addEventListener('pointerleave', cancel);
+  btn.addEventListener('pointercancel', cancel);
+  btn.addEventListener('contextmenu', (e) => { e.preventDefault(); openCollectionsPicker(mediaId, btn); });
+  btn.addEventListener('click', () => {
+    if (longPressed) { longPressed = false; return; }
+    toggleSave(mediaId, btn);
+  });
+}
+
+async function toggleSave(id, btn) {
+  const was = btn.getAttribute('aria-pressed') === 'true';
+  btn.setAttribute('aria-pressed', String(!was));
+  btn.disabled = true;
+  try {
+    const r = await fetch('/api/favorites/toggle', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mediaId: id }),
+    });
+    if (!r.ok) throw new Error('save failed');
+    const d = await r.json();
+    btn.setAttribute('aria-pressed', String(d.saved));
+    toast(d.saved ? 'saved to Favorites' : 'removed from Favorites');
+  } catch {
+    btn.setAttribute('aria-pressed', String(was));
+    toast('couldn\u2019t save that \u2014 try again');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+let picking = null; // { mediaId, btn, favoritesId }
+async function openCollectionsPicker(mediaId, btn) {
+  picking = { mediaId, btn, favoritesId: null };
+  collectionsPicker.showModal();
+  collectionsPickerList.setAttribute('aria-busy', 'true');
+  collectionsPickerList.innerHTML = '<li>loading\u2026</li>';
+  albumsPickerList.setAttribute('aria-busy', 'true');
+  albumsPickerList.innerHTML = '<li>loading\u2026</li>';
+  $('#newCollectionError').textContent = '';
+  $('#newAlbumPickerError').textContent = '';
+  await Promise.all([refreshCollectionsPicker(), refreshAlbumsPicker()]);
+}
+
+async function refreshCollectionsPicker() {
+  if (!picking) return;
+  let collections = [];
+  try {
+    const r = await fetch(`/api/collections/for-media?mediaId=${picking.mediaId}`);
+    if (r.ok) collections = (await r.json()).collections;
+  } catch {}
+  if (!picking) return;
+  picking.favoritesId = collections.find((c) => c.isFavorites)?.id ?? null;
+  collectionsPickerList.setAttribute('aria-busy', 'false');
+  collectionsPickerList.innerHTML = collections.map((c) => `
+    <li>
+      <label>
+        <input type="checkbox" data-id="${c.id}" ${c.hasItem ? 'checked' : ''}>
+        <svg class="ico"><use href="#i-${c.isFavorites ? 'bookmark' : 'image'}"/></svg>
+        <span>${escapeHtml(c.name)}</span>
+      </label>
+    </li>`).join('') || '<li>no collections yet \u2014 make one below</li>';
+  collectionsPickerList.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+    cb.addEventListener('change', () => toggleCollectionItem(Number(cb.dataset.id), cb));
+  });
+}
+
+async function toggleCollectionItem(collectionId, cb) {
+  if (!picking) return;
+  const adding = cb.checked;
+  cb.disabled = true;
+  try {
+    const r = await fetch(`/api/collections/${collectionId}/items${adding ? '' : `?mediaId=${picking.mediaId}`}`, {
+      method: adding ? 'POST' : 'DELETE',
+      headers: adding ? { 'content-type': 'application/json' } : undefined,
+      body: adding ? JSON.stringify({ mediaId: picking.mediaId }) : undefined,
+    });
+    if (!r.ok) throw new Error('failed');
+    if (picking.btn && collectionId === picking.favoritesId) picking.btn.setAttribute('aria-pressed', String(adding));
+  } catch {
+    cb.checked = !adding;
+    toast('couldn\u2019t update that collection \u2014 try again');
+  } finally {
+    cb.disabled = false;
+  }
+}
+
+async function refreshAlbumsPicker() {
+  if (!picking) return;
+  let albums = [];
+  try {
+    const r = await fetch(`/api/albums/for-media?mediaId=${picking.mediaId}`);
+    if (r.ok) albums = (await r.json()).albums;
+  } catch {}
+  albumsPickerList.setAttribute('aria-busy', 'false');
+  albumsPickerList.innerHTML = albums.map((a) => `
+    <li>
+      <label>
+        <input type="checkbox" data-id="${a.id}" ${a.hasItem ? 'checked' : ''}>
+        <svg class="ico"><use href="#i-album"/></svg>
+        <span>${escapeHtml(a.name)}</span>
+      </label>
+    </li>`).join('') || '<li>no albums yet \u2014 make one below</li>';
+  albumsPickerList.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+    cb.addEventListener('change', () => toggleAlbumItem(Number(cb.dataset.id), cb));
+  });
+}
+
+async function toggleAlbumItem(albumId, cb) {
+  if (!picking) return;
+  const adding = cb.checked;
+  cb.disabled = true;
+  try {
+    const r = await fetch(`/api/albums/${albumId}/posts`, {
+      method: adding ? 'POST' : 'DELETE',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mediaIds: [picking.mediaId] }),
+    });
+    if (!r.ok) throw new Error('failed');
+  } catch {
+    cb.checked = !adding;
+    toast('couldn\u2019t update that album \u2014 try again');
+  } finally {
+    cb.disabled = false;
+  }
+}
+
+$('#collectionsPickerClose').addEventListener('click', () => collectionsPicker.close());
+collectionsPicker.addEventListener('close', () => {
+  picking = null;
+  $('#newCollectionName').value = '';
+  $('#newAlbumPickerName').value = '';
+});
+
+$('#newCollectionForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = $('#newCollectionName').value.trim();
+  if (!name || !picking) return;
+  const errEl = $('#newCollectionError');
+  errEl.textContent = '';
+  try {
+    const r = await fetch('/api/collections', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }),
+    });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) { errEl.textContent = body.error || 'couldn\u2019t create that collection.'; return; }
+    await fetch(`/api/collections/${body.collection.id}/items`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mediaId: picking.mediaId }),
+    });
+    $('#newCollectionName').value = '';
+    await refreshCollectionsPicker();
+  } catch {
+    errEl.textContent = 'couldn\u2019t create that collection \u2014 try again.';
+  }
+});
+
+$('#newAlbumPickerForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = $('#newAlbumPickerName').value.trim();
+  if (!name || !picking) return;
+  const errEl = $('#newAlbumPickerError');
+  errEl.textContent = '';
+  try {
+    const r = await fetch('/api/albums', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name, mediaIds: [picking.mediaId] }),
+    });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) { errEl.textContent = body.error || 'couldn\u2019t create that album.'; return; }
+    $('#newAlbumPickerName').value = '';
+    await refreshAlbumsPicker();
+  } catch {
+    errEl.textContent = 'couldn\u2019t create that album \u2014 try again.';
+  }
+});
+
+// --- albums: browse everyone's albums, drill into one, manage your own ---
+const albumsDialog = $('#albumsDialog');
+const albumsList = $('#albumsList');
+const albumGrid = $('#albumGrid');
+let albumsCache = [];
+let albumDetailState = null; // { album, items: [] }
+let albumsOwnerFilter = null; // set when opened from a profile's "albums" tab
+
+albumsBtn.addEventListener('click', () => openAlbums());
+
+async function openAlbums(ownerFilter = null) {
+  albumsOwnerFilter = ownerFilter;
+  albumsDialog.showModal();
+  showAlbumsList();
+  await loadAlbumsList();
+}
+
+function showAlbumsList() {
+  albumDetailState = null;
+  $('#albumsTitle').textContent = albumsOwnerFilter ? (albumsOwnerFilter === me ? 'your albums' : `${albumsOwnerFilter}\u2019s albums`) : 'albums';
+  $('#albumsBack').hidden = true;
+  $('#newAlbumForm').hidden = false;
+  albumsList.hidden = false;
+  $('#albumOwnerActions').hidden = true;
+  albumGrid.hidden = true;
+  albumGrid.innerHTML = '';
+}
+
+async function loadAlbumsList() {
+  albumsList.setAttribute('aria-busy', 'true');
+  albumsList.innerHTML = Array.from({ length: 4 }, (_, i) => `<span class="albumCover shim" style="--i:${i}" aria-hidden="true"></span>`).join('');
+  try {
+    const r = await fetch('/api/albums');
+    const all = r.ok ? (await r.json()).albums : [];
+    albumsCache = albumsOwnerFilter ? all.filter((a) => a.owner === albumsOwnerFilter) : all;
+  } catch { albumsCache = []; }
+  albumsList.setAttribute('aria-busy', 'false');
+  if (!albumsCache.length) {
+    albumsList.innerHTML = '';
+    albumsList.appendChild(buildState({
+      expression: 'sleeping', title: 'no albums yet',
+      text: albumsOwnerFilter
+        ? (albumsOwnerFilter === me ? 'Make one below to start collecting posts together.' : `${albumsOwnerFilter} hasn\u2019t made any albums yet.`)
+        : 'Make one below \u2014 albums are shared, so everyone can see what\u2019s in them.',
+    }));
+    return;
+  }
+  albumsList.innerHTML = albumsCache.map((a) => `
+    <button type="button" class="albumCard" data-id="${a.id}">
+      <span class="albumCover">${a.coverMediaId ? `<img src="/api/media/${a.coverMediaId}" loading="lazy" alt="">` : '<svg class="ico"><use href="#i-album"/></svg>'}</span>
+      <b>${escapeHtml(a.name)}</b>
+      <span>${a.owner} \u00b7 ${a.postCount} post${a.postCount === 1 ? '' : 's'}</span>
+    </button>`).join('');
+  albumsList.querySelectorAll('.albumCard').forEach((card) => {
+    card.addEventListener('click', () => openAlbumDetail(albumsCache.find((a) => a.id === Number(card.dataset.id))));
+  });
+}
+
+async function openAlbumDetail(album) {
+  albumDetailState = { album, items: [], before: null };
+  $('#albumsTitle').textContent = album.name;
+  $('#albumsBack').hidden = false;
+  $('#newAlbumForm').hidden = true;
+  albumsList.hidden = true;
+  albumGrid.hidden = false;
+  $('#albumOwnerActions').hidden = album.owner !== me;
+  await loadAlbumDetailPage(true);
+}
+
+async function loadAlbumDetailPage(first = false) {
+  const state = albumDetailState;
+  if (!state) return;
+  if (first) {
+    albumGrid.setAttribute('aria-busy', 'true');
+    albumGrid.innerHTML = Array.from({ length: 9 }, (_, i) => `<span class="skTile shim" style="--i:${i}" aria-hidden="true"></span>`).join('');
+  }
+  const url = new URL(`/api/albums/${state.album.id}`, location.origin);
+  if (state.before) url.searchParams.set('before', state.before);
+
+  let data = null;
+  try {
+    const r = await fetch(url);
+    if (r.ok) data = await r.json();
+  } catch {}
+  if (!albumDetailState || albumDetailState.album.id !== state.album.id) return;
+  albumGrid.setAttribute('aria-busy', 'false');
+  albumGrid.querySelector('.loadMoreAlbum')?.remove();
+
+  if (!data) {
+    if (first) albumGrid.innerHTML = '';
+    albumGrid.appendChild(buildState({
+      expression: !navigator.onLine ? 'sad' : 'confused', title: 'couldn\u2019t load this album',
+      text: 'Try again in a moment.',
+      actions: [{ label: 'try again', icon: 'retry', primary: true, onClick: () => loadAlbumDetailPage(first) }],
+    }));
+    return;
+  }
+
+  if (first) albumGrid.innerHTML = '';
+  for (const item of data.items) {
+    const itemIndex = state.items.length;
+    state.items.push(item);
+    albumGrid.appendChild(buildGridThumb(item, state.items, itemIndex));
+  }
+  state.before = data.nextBefore;
+  if (first && !data.items.length) {
+    albumGrid.appendChild(buildState({
+      expression: 'sleeping', title: 'nothing in this album yet',
+      text: 'Hold the bookmark button on a post and add it to this album.',
+    }));
+  } else if (data.nextBefore) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'loadMoreAlbum';
+    more.textContent = 'load more';
+    more.style.gridColumn = '1 / -1';
+    more.addEventListener('click', () => loadAlbumDetailPage(false));
+    albumGrid.appendChild(more);
+  }
+}
+
+$('#albumsBack').addEventListener('click', () => showAlbumsList());
+$('#albumsClose').addEventListener('click', () => albumsDialog.close());
+albumsDialog.addEventListener('close', () => { albumsOwnerFilter = null; showAlbumsList(); albumsList.innerHTML = ''; });
+
+$('#newAlbumForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = $('#newAlbumName').value.trim();
+  if (!name) return;
+  const errEl = $('#newAlbumError');
+  errEl.textContent = '';
+  try {
+    const r = await fetch('/api/albums', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }),
+    });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) { errEl.textContent = body.error || 'couldn\u2019t create that album.'; return; }
+    $('#newAlbumName').value = '';
+    await loadAlbumsList();
+  } catch {
+    errEl.textContent = 'couldn\u2019t create that album \u2014 try again.';
+  }
+});
+
+$('#albumRename').addEventListener('click', async () => {
+  if (!albumDetailState) return;
+  const current = albumDetailState.album.name;
+  const name = prompt('Rename album', current);
+  if (!name || !name.trim() || name.trim() === current) return;
+  try {
+    const r = await fetch(`/api/albums/${albumDetailState.album.id}`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name.trim() }),
+    });
+    if (!r.ok) throw new Error('failed');
+    albumDetailState.album.name = name.trim();
+    $('#albumsTitle').textContent = name.trim();
+    toast('album renamed');
+  } catch {
+    toast('couldn\u2019t rename that album \u2014 try again');
+  }
+});
+
+$('#albumDelete').addEventListener('click', async () => {
+  if (!albumDetailState) return;
+  const ok = await askConfirm({
+    title: 'delete this album?', message: 'The posts in it are untouched \u2014 only the album itself goes away.',
+    confirmLabel: 'delete', danger: true,
+  });
+  if (!ok) return;
+  try {
+    const r = await fetch(`/api/albums/${albumDetailState.album.id}`, { method: 'DELETE' });
+    if (!r.ok) throw new Error('failed');
+    toast('album deleted');
+    showAlbumsList();
+    await loadAlbumsList();
+  } catch {
+    toast('couldn\u2019t delete that album \u2014 try again');
+  }
+});
 
 async function doLogout() {
   await fetch('/api/auth/logout', { method: 'POST' });
@@ -1112,6 +1594,17 @@ function wireMedia(media, el, src, kind, eager, thumbSrc) {
 }
 
 function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
+  const article = buildPostNode(item, { index, eager });
+  if (prepend) feed.prepend(article); else feed.appendChild(article);
+}
+
+// The actual post-building logic, split out from renderPost so the same
+// fully-wired post (love, comments, caption menu, media) can be dropped
+// into the main feed OR into the standalone post-detail viewer opened from
+// a friend's profile grid. `standalone` suppresses the feed-only behavior
+// of tapping the media to open the plain zoom viewer — the detail viewer
+// already *is* that view, so a tap there shouldn't open a second one.
+function buildPostNode(item, { index = 0, eager = false, standalone = false } = {}) {
   const node = postTpl.content.cloneNode(true);
   const article = node.querySelector('.post');
   article.dataset.id = item.id;
@@ -1143,8 +1636,7 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
   who.dataset.initial = item.user.charAt(0);
   who.addEventListener('click', () => openProfile(item.user));
   const time = node.querySelector('.when');
-  time.textContent = relTime(item.createdAt);
-  time.dateTime = new Date(item.createdAt).toISOString();
+  wireExactTimeToggle(time, item.createdAt);
 
   const caption = node.querySelector('.caption');
   article.dataset.user = item.user;
@@ -1153,18 +1645,6 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
   const details = node.querySelector('.mediaDetails');
   const detailText = formatMediaDetails(item);
   if (detailText) { details.textContent = detailText; details.hidden = false; }
-
-  const albumsRow = node.querySelector('.postAlbums');
-  if (item.albums?.length) {
-    albumsRow.hidden = false;
-    for (const album of item.albums) {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.textContent = album.name;
-      chip.addEventListener('click', () => openAlbum(album.id, album.name));
-      albumsRow.appendChild(chip);
-    }
-  }
 
   const postMenu = node.querySelector('.postMenu');
   if (item.user === me) {
@@ -1177,6 +1657,10 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
   node.querySelector('.loveCount').textContent = item.loveCount;
   loveBtn.addEventListener('click', () => toggleLove(item.id, loveBtn));
   node.querySelector('.shareBtn').addEventListener('click', () => sharePost(item));
+
+  const saveBtn = node.querySelector('.saveBtn');
+  saveBtn.setAttribute('aria-pressed', String(!!item.saved));
+  wireSaveButton(saveBtn, item.id);
 
   node.querySelector('.commentCount').textContent = item.commentCount;
   const commentSection = node.querySelector('.commentSection');
@@ -1198,10 +1682,26 @@ function renderPost(item, { prepend = false, index = 0, eager = false } = {}) {
     // muted (even after sound.on flips it unmuted) will actually let sound
     // through here, so a tap always gets both picture and audio going.
     if (item.kind === 'video' && sound.on) playWithFallback(video);
-    tapTimer = setTimeout(() => { tapTimer = null; openViewer(item, src); }, 280);
+    tapTimer = setTimeout(() => { tapTimer = null; if (!standalone) openViewer(item, src); }, 280);
   });
 
-  if (prepend) feed.prepend(node); else feed.appendChild(node);
+  return article;
+}
+
+// Posts show a friendly relative time ("3h ago") by default; tapping it
+// reveals the exact date and time instead (and back again on a second tap).
+function wireExactTimeToggle(time, createdAt) {
+  const date = new Date(createdAt);
+  time.dateTime = date.toISOString();
+  time.title = date.toLocaleString();
+  time.textContent = relTime(createdAt);
+  time.style.cursor = 'pointer';
+  time.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const exact = time.dataset.exact !== '1';
+    time.dataset.exact = exact ? '1' : '';
+    time.textContent = exact ? date.toLocaleString() : relTime(createdAt);
+  });
 }
 
 function celebrate(btn) {
@@ -1349,21 +1849,32 @@ function wirePostMenu(root, id, article, captionEl) {
     closeOpenMenu();
     startEditCaption(id, captionEl);
   });
-  root.querySelector('.menuAlbum').addEventListener('click', (e) => {
-    e.stopPropagation();
-    closeOpenMenu();
-    openAlbumPicker(id);
-  });
   root.querySelector('.menuArchive').addEventListener('click', (e) => {
     e.stopPropagation();
     closeOpenMenu();
-    archivePostFromMenu(id, article);
+    archivePost(id, article);
   });
   root.querySelector('.menuDelete').addEventListener('click', (e) => {
     e.stopPropagation();
     closeOpenMenu();
     deletePost(id, article);
   });
+}
+
+// Archiving hides a post from the main feed (and friends' views of it)
+// without deleting it — it still shows up in the owner's own "archived"
+// view. Toggling again from there un-archives it.
+async function archivePost(id, article, archived = true) {
+  try {
+    const r = await fetch(`/api/media/${id}/archive`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ archived }),
+    });
+    if (!r.ok) throw new Error('failed');
+    article.remove();
+    toast(archived ? 'archived \u2014 only you can see it now' : 'unarchived');
+  } catch {
+    toast(`couldn\u2019t ${archived ? 'archive' : 'unarchive'} that \u2014 try again`);
+  }
 }
 
 function startEditCaption(id, captionEl) {
@@ -1472,20 +1983,12 @@ function formatBytes(n) {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-// Per-post detail line: dimensions, how much smaller the stored copy is
-// than the original, and stored size — only the parts we actually have.
+// Per-post detail line: just the current stored size. Width/height and the
+// "% smaller than original" comparison are intentionally left out — they're
+// not useful to a viewer and width/height is still kept on `item` itself
+// for --media-ratio.
 function formatMediaDetails(item) {
-  const parts = [];
-  if (item.width && item.height) parts.push(`${item.width}\u00d7${item.height}`);
-  const stored = formatBytes(item.displaySize);
-  const original = formatBytes(item.trueOriginalSize);
-  if (stored && original && item.trueOriginalSize > item.displaySize) {
-    const pct = Math.round((1 - item.displaySize / item.trueOriginalSize) * 100);
-    parts.push(`${stored} (${pct}% smaller than the ${original} original)`);
-  } else if (stored) {
-    parts.push(stored);
-  }
-  return parts.join(' \u00b7 ');
+  return formatBytes(item.displaySize) || '';
 }
 
 function relTime(ts) {
@@ -1637,19 +2140,126 @@ viewer.addEventListener('click', (e) => { if (e.target === viewer || e.target ==
 viewer.addEventListener('close', () => { viewerBody.innerHTML = ''; });
 viewer.addEventListener('close', () => { viewerBody.innerHTML = ''; });
 
+// Full post detail view, opened from a friend's profile grid: the same
+// fully-wired post (love/comments/caption) as the main feed, swipeable
+// left/right between every post loaded in that profile so far.
+let postViewerState = null;
+
+function openPostViewer(items, startIndex) {
+  postViewerState = { items, index: startIndex };
+  renderPostViewerSlide();
+  if (document.startViewTransition) document.startViewTransition(() => postViewer.showModal());
+  else postViewer.showModal();
+}
+
+function renderPostViewerSlide() {
+  const { items, index } = postViewerState;
+  const item = items[index];
+  postViewerBody.innerHTML = '';
+  const article = buildPostNode(item, { eager: true, standalone: true });
+  postViewerBody.appendChild(article);
+  postViewerPrev.hidden = index <= 0;
+  postViewerNext.hidden = index >= items.length - 1;
+  bindPostViewerSwipe(article.querySelector('.mediaFrame'));
+}
+
+function postViewerNav(delta) {
+  if (!postViewerState) return;
+  const next = postViewerState.index + delta;
+  if (next < 0 || next >= postViewerState.items.length) return;
+  postViewerState.index = next;
+  renderPostViewerSlide();
+}
+
+function bindPostViewerSwipe(mediaFrame) {
+  if (!mediaFrame) return;
+  let startX = null, startY = null;
+  mediaFrame.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return;
+    startX = e.clientX; startY = e.clientY;
+  });
+  mediaFrame.addEventListener('pointerup', (e) => {
+    if (startX === null) return;
+    const dx = e.clientX - startX, dy = e.clientY - startY;
+    startX = null; startY = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) postViewerNav(dx < 0 ? 1 : -1);
+  });
+}
+
+postViewerPrev.addEventListener('click', () => postViewerNav(-1));
+postViewerNext.addEventListener('click', () => postViewerNav(1));
+$('#postViewerClose').addEventListener('click', () => postViewer.close());
+postViewer.addEventListener('click', (e) => { if (e.target === postViewer || e.target === postViewerBody) postViewer.close(); });
+postViewer.addEventListener('close', () => { postViewerBody.innerHTML = ''; postViewerState = null; });
+
 $('#uploadForm').addEventListener('submit', (e) => e.preventDefault());
 
-$('#file').addEventListener('change', async (e) => {
-  const files = [...e.target.files];
+// Multi-file upload: selecting/dropping files stages them here (each with
+// its own caption) rather than uploading immediately — posting happens
+// once, as a batch, when the user taps "post".
+let uploadQueue = []; // { file, caption, objectUrl }
+const uploadQueueList = $('#uploadQueue');
+const composePostBtn = $('#composePost');
+
+function queueFiles(files) {
+  for (const file of files) {
+    uploadQueue.push({ file, caption: '', objectUrl: URL.createObjectURL(file) });
+  }
+  renderUploadQueue();
+}
+
+function renderUploadQueue() {
+  uploadQueueList.hidden = uploadQueue.length === 0;
+  composePostBtn.hidden = uploadQueue.length === 0;
+  uploadQueueList.innerHTML = uploadQueue.map((q, i) => {
+    const isVideo = q.file.type.startsWith('video/');
+    const thumb = isVideo
+      ? `<video class="queueThumb" src="${q.objectUrl}" muted playsinline></video>`
+      : `<img class="queueThumb" src="${q.objectUrl}" alt="">`;
+    return `
+      <li class="queueItem">
+        ${thumb}
+        <input class="queueCaption" data-i="${i}" maxlength="280" placeholder="caption (optional)" value="${escapeHtml(q.caption)}">
+        <button type="button" class="queueRemove" data-i="${i}" aria-label="remove"><svg class="ico"><use href="#i-close"/></svg></button>
+      </li>`;
+  }).join('');
+  uploadQueueList.querySelectorAll('.queueCaption').forEach((input) => {
+    input.addEventListener('input', () => { uploadQueue[Number(input.dataset.i)].caption = input.value; });
+  });
+  uploadQueueList.querySelectorAll('.queueRemove').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.i);
+      URL.revokeObjectURL(uploadQueue[i].objectUrl);
+      uploadQueue.splice(i, 1);
+      renderUploadQueue();
+    });
+  });
+}
+
+$('#file').addEventListener('change', (e) => {
+  queueFiles([...e.target.files]);
   e.target.value = '';
-  for (const file of files) await handleFile(file);
 });
 
 const drop = $('#dropLabel');
 ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('dragging'); }));
 ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('dragging'); }));
-drop.addEventListener('drop', async (e) => {
-  for (const file of [...e.dataTransfer.files]) await handleFile(file);
+drop.addEventListener('drop', (e) => {
+  queueFiles([...e.dataTransfer.files]);
+});
+
+composePostBtn.addEventListener('click', async () => {
+  composePostBtn.disabled = true;
+  const queued = uploadQueue;
+  uploadQueue = [];
+  renderUploadQueue();
+  for (const q of queued) {
+    await handleFile(q.file, q.caption);
+    URL.revokeObjectURL(q.objectUrl);
+  }
+  composePostBtn.disabled = false;
+  composeDialog.close();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 
 async function sha256Hex(bytes) {
@@ -1831,6 +2441,11 @@ async function uploadOneChunk(mediaId, index, bytes, hash, retries = 3) {
 const MAIN_WEBP_QUALITY = 0.75;
 const THUMB_WEBP_QUALITY = 0.5;
 const THUMB_MAX_DIM = 640;
+// Below this stored size (and resolution), a separate thumbnail only costs
+// storage — the full image is already small/cheap enough to just show
+// directly. Mirrored server-side in functions/api/_lib/thumbPolicy.js (kept
+// in sync by hand — client and server can't share an ES module here).
+const THUMB_WORTH_IT_BYTES = 150 * 1024;
 
 async function uploadThumb(mediaId, blob) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -1841,11 +2456,11 @@ async function uploadThumb(mediaId, blob) {
   }).catch(() => {}); // best-effort: a missing thumbnail falls back to the full image client-side
 }
 
-async function handleFile(file) {
+async function handleFile(file, rawCaption = '') {
   const bar = $('#uploadProgress');
   const stage = $('#uploadStage');
   const err = $('#uploadError');
-  const caption = $('#caption').value.trim();
+  const caption = rawCaption.trim();
   err.textContent = '';
   bar.hidden = false; bar.value = 0;
   stage.hidden = false;
@@ -1863,8 +2478,11 @@ async function handleFile(file) {
     if (kind === 'image') {
       const main = await encodeWebp(file, MAIN_WEBP_QUALITY);
       mainBlob = main.blob; width = main.width; height = main.height;
-      const thumb = await encodeWebp(file, THUMB_WEBP_QUALITY, THUMB_MAX_DIM);
-      thumbBlob = thumb.blob;
+      const needsThumb = mainBlob.size > THUMB_WORTH_IT_BYTES || Math.max(width, height) > THUMB_MAX_DIM;
+      if (needsThumb) {
+        const thumb = await encodeWebp(file, THUMB_WEBP_QUALITY, THUMB_MAX_DIM);
+        thumbBlob = thumb.blob;
+      }
     } else {
       mainBlob = file;
       const poster = await captureVideoPoster(file, THUMB_WEBP_QUALITY, THUMB_MAX_DIM).catch(() => null);
@@ -1928,14 +2546,14 @@ async function handleFile(file) {
       id: mediaId, user: me, kind, caption, createdAt: Date.now(), loveCount: 0, loved: false, commentCount: 0,
       width, height, displaySize: mainBytes.byteLength, trueOriginalSize: file.size,
     }, { prepend: true, eager: true });
-    $('#caption').value = '';
-    composeDialog.close();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
     toast('posted! Pip approves.', 3200, 'celebrating');
     setPip($('#uploadPip'), 'celebrating');
+    return true;
   } catch (ex) {
     err.textContent = ex.message || 'upload failed.';
+    toast(ex.message || `couldn\u2019t post ${file.name}`, 3600, 'sad');
     setPip($('#uploadPip'), 'sad');
+    return false;
   } finally {
     bar.hidden = true;
     stage.hidden = true;

@@ -1,6 +1,7 @@
 import { enforceRateLimit } from './_lib/ratelimit.js';
 import { getUser, json } from './_lib/auth.js';
 import { safe } from './_lib/safe.js';
+import { loadFavoriteIds } from './_lib/collections.js';
 
 const PAGE_SIZE = 12;
 const TARGET_BUFFER_SIZE = PAGE_SIZE * 2;
@@ -67,7 +68,7 @@ function diversifyByAuthor(rankedRows) {
 
 async function loadEngagementStats(env, user, ids) {
   const placeholders = ids.map(() => '?').join(',');
-  const [{ results: loveRows }, { results: myLoveRows }, { results: commentCountRows }, { results: albumRows }] = await Promise.all([
+  const [{ results: loveRows }, { results: myLoveRows }, { results: commentCountRows }, { results: albumRows }, favoriteIds] = await Promise.all([
     env.DB.prepare(`SELECT media_id, COUNT(*) AS c FROM reactions WHERE media_id IN (${placeholders}) GROUP BY media_id`).bind(...ids).all(),
     env.DB.prepare(`SELECT media_id FROM reactions WHERE username = ? AND media_id IN (${placeholders})`).bind(user, ...ids).all(),
     env.DB.prepare(`SELECT media_id, COUNT(*) AS c FROM comments WHERE media_id IN (${placeholders}) GROUP BY media_id`).bind(...ids).all(),
@@ -75,6 +76,7 @@ async function loadEngagementStats(env, user, ids) {
       `SELECT p.media_id, a.id AS album_id, a.name AS album_name FROM album_posts p
          JOIN albums a ON a.id = p.album_id WHERE p.media_id IN (${placeholders})`
     ).bind(...ids).all(),
+    loadFavoriteIds(env, user, ids),
   ]);
   const albums = {};
   for (const r of albumRows) (albums[r.media_id] ??= []).push({ id: r.album_id, name: r.album_name });
@@ -83,6 +85,7 @@ async function loadEngagementStats(env, user, ids) {
     myLove: new Set(myLoveRows.map((r) => r.media_id)),
     commentCount: Object.fromEntries(commentCountRows.map((r) => [r.media_id, r.c])),
     albums,
+    favoriteIds,
   };
 }
 
@@ -101,13 +104,17 @@ function toFeedItem(row, stats) {
     displaySize: row.original_size ?? null,
     trueOriginalSize: row.true_original_size ?? null,
     albums: stats.albums[row.id] || [],
+    saved: stats.favoriteIds ? stats.favoriteIds.has(row.id) : false,
   };
 }
 
-export async function chronologicalPage(env, user, { cursor, filterUser, filterMonth, archivedOnly }) {
+export { loadEngagementStats, toFeedItem };
+
+export async function chronologicalPage(env, user, { cursor, filterUser, filterMonth, archivedOnly, excludeUser }) {
   const clauses = ["status = 'complete'", archivedOnly ? 'archived_at IS NOT NULL' : 'archived_at IS NULL'];
   const args = [];
   if (filterUser) { clauses.push('username = ?'); args.push(filterUser); }
+  else if (excludeUser) { clauses.push('username != ?'); args.push(excludeUser); }
   if (filterMonth && /^\d{4}-\d{2}$/.test(filterMonth)) {
     clauses.push("strftime('%Y-%m', created_at / 1000, 'unixepoch') = ?");
     args.push(filterMonth);
@@ -124,7 +131,7 @@ export async function chronologicalPage(env, user, { cursor, filterUser, filterM
   return { items, nextCursor };
 }
 
-export async function rankedPage(env, user, cursorRaw) {
+export async function rankedPage(env, user, cursorRaw, { excludeUser } = {}) {
   const { before, pending: pendingIds, exhausted: wasExhausted } = decodeFeedCursor(cursorRaw);
   const needed = wasExhausted ? 0 : Math.max(0, TARGET_BUFFER_SIZE - pendingIds.length);
 
@@ -135,6 +142,7 @@ export async function rankedPage(env, user, cursorRaw) {
     const clauses = ["status = 'complete'", 'archived_at IS NULL'];
     const args = [];
     if (nextBefore !== null) { clauses.push('id < ?'); args.push(nextBefore); }
+    if (excludeUser) { clauses.push('username != ?'); args.push(excludeUser); }
     const sql = `SELECT id, username, kind, caption, created_at, width, height, original_size, true_original_size FROM media WHERE ${clauses.join(' AND ')} ORDER BY id DESC LIMIT ?`;
     const { results } = await env.DB.prepare(sql).bind(...args, needed).all();
     freshRows = results;
@@ -145,10 +153,11 @@ export async function rankedPage(env, user, cursorRaw) {
   let pendingRows = [];
   if (pendingIds.length) {
     const placeholders = pendingIds.map(() => '?').join(',');
+    const excludeClause = excludeUser ? ' AND username != ?' : '';
     const { results } = await env.DB.prepare(
       `SELECT id, username, kind, caption, created_at, width, height, original_size, true_original_size FROM media
-       WHERE id IN (${placeholders}) AND status = 'complete' AND archived_at IS NULL`,
-    ).bind(...pendingIds).all();
+       WHERE id IN (${placeholders}) AND status = 'complete' AND archived_at IS NULL${excludeClause}`,
+    ).bind(...pendingIds, ...(excludeUser ? [excludeUser] : [])).all();
     pendingRows = results;
   }
 
@@ -222,9 +231,13 @@ export const onRequestGet = safe(async ({ request, env }) => {
   // Your archive is yours alone — never usable to browse someone else's.
   if (archivedOnly && filterUser !== user) return json({ error: 'can only view your own archive' }, { status: 403 });
 
+  // The main feed is for seeing what friends posted — the signed-in
+  // user's own posts live in their Profile instead, never here. Only a
+  // filterUser request (someone's own profile, including the viewer's)
+  // or the archive view should ever include the viewer's own posts.
   const page = (filterUser || filterMonth || archivedOnly)
-    ? await chronologicalPage(env, user, { cursor, filterUser, filterMonth, archivedOnly })
-    : await rankedPage(env, user, cursor);
+    ? await chronologicalPage(env, user, { cursor, filterUser, filterMonth, archivedOnly, excludeUser: filterUser ? null : user })
+    : await rankedPage(env, user, cursor, { excludeUser: user });
 
   return json(page);
 });
