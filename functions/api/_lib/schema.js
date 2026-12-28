@@ -372,6 +372,31 @@ async function heal(db) {
   if (added.has('manifest_sha256') && cols.has('manifest_hash')) {
     await step('copy manifest_hash', () => db.prepare('UPDATE media SET manifest_sha256 = manifest_hash WHERE manifest_sha256 IS NULL').run());
   }
+
+  // Dead/duplicate legacy media columns: `size` and `manifest_hash` were
+  // superseded by `original_size`/`manifest_sha256` (the app has written
+  // only the new columns for a long time now — the copy steps above only
+  // ever covered genuinely stale rows), and `thumbnail_of` was an unused
+  // column from a design that never shipped (thumbnails live inline via
+  // thumb_bytes/thumb_mime). Safe to drop once their replacements exist —
+  // guarded by `cols` (the snapshot from before this pass) so a shard that
+  // never had them (no legacy history) is a true no-op, never an error.
+  if (cols.has('size') && cols.has('original_size')) {
+    await step('copy any remaining size -> original_size', () => db.prepare(
+      "UPDATE media SET original_size = size WHERE (original_size IS NULL OR original_size = 0) AND size IS NOT NULL"
+    ).run());
+    await step('drop media.size (legacy, superseded by original_size)', () => db.prepare('ALTER TABLE media DROP COLUMN size').run());
+  }
+  if (cols.has('manifest_hash') && cols.has('manifest_sha256')) {
+    await step('copy any remaining manifest_hash -> manifest_sha256', () => db.prepare(
+      'UPDATE media SET manifest_sha256 = manifest_hash WHERE manifest_sha256 IS NULL AND manifest_hash IS NOT NULL'
+    ).run());
+    await step('drop media.manifest_hash (legacy, superseded by manifest_sha256)', () => db.prepare('ALTER TABLE media DROP COLUMN manifest_hash').run());
+  }
+  if (cols.has('thumbnail_of')) {
+    await step('drop media.thumbnail_of (dead column, never used)', () => db.prepare('ALTER TABLE media DROP COLUMN thumbnail_of').run());
+  }
+
   if (added.has('chunk_count')) {
     await step('recount chunks', () => db.prepare('UPDATE media SET chunk_count = (SELECT COUNT(*) FROM media_chunks c WHERE c.media_id = media.id) WHERE chunk_count = 0').run());
   }
@@ -406,13 +431,22 @@ async function heal(db) {
 const SCHEMA_HEALTHY_KEY = '__schema_healthy__';
 const SCHEMA_HEALTHY_TTL_SECONDS = 3600; // 1 hour
 
+// Bump this whenever heal() changes in a way that shouldn't wait out the
+// TTL above (a new column a handler starts relying on immediately, a
+// column drop like the one just below). It's folded into the cache key,
+// so a new version is simply a different key — a "healthy" flag cached
+// under the OLD version can never mask the new heal pass, which is
+// exactly the incident the schema-version-cache tests guard against.
+const SCHEMA_VERSION = 2;
+
 // Scoped per shard binding name so healing one D1 database (e.g. the
 // primary `DB`) can never mark a *different* shard database (e.g. `DB2`) as
 // already healthy — each physical database needs its own heal pass and its
 // own cache entry, even though they share the same schema and the same KV
 // namespace to cache in.
 function healthyKeyFor(shardName) {
-  return shardName ? `${SCHEMA_HEALTHY_KEY}:${shardName}` : SCHEMA_HEALTHY_KEY;
+  const base = `${SCHEMA_HEALTHY_KEY}:v${SCHEMA_VERSION}`;
+  return shardName ? `${base}:${shardName}` : base;
 }
 
 async function kvGet(kv, key) {
@@ -431,11 +465,16 @@ async function kvPut(kv, key, value, opts) {
   } catch { /* best-effort cache — a miss here just means next request re-heals */ }
 }
 
-export async function ensureSchema(db, kv, shardName) {
+export async function ensureSchema(db, kv, shardName, { force = false } = {}) {
+  // Emergency escape hatch (see admin/reheal.js): force bypasses both the
+  // in-isolate memoisation below and the KV "healthy" flag, so an admin can
+  // recover a stuck shard immediately instead of waiting on the TTL.
+  if (force) pendingByDb.delete(db);
+
   if (!pendingByDb.has(db)) {
     const healthyKey = healthyKeyFor(shardName);
     pendingByDb.set(db, (async () => {
-      if (await kvGet(kv, healthyKey)) {
+      if (!force && await kvGet(kv, healthyKey)) {
         report = { ok: true, actions: ['skipped — healed recently (cached)'], errors: [] };
         return;
       }
