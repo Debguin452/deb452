@@ -360,9 +360,11 @@ function openProfile(user) {
   profileTabs.hidden = !isMe;
   profilePostsToolbar.hidden = !isMe;
   profileTabs.querySelectorAll('.profileTab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === 'posts')));
-  profileAlbums.hidden = true;
-  profileAlbums.innerHTML = '';
+  hideProfilePanes();
   profileGrid.hidden = false;
+  profileAlbums.innerHTML = '';
+  closeSaved();
+  closeArchived();
   const cached = friendsCache.find((u) => u.user === user);
   const count = $('#profilePostCount');
   if (cached) count.textContent = `${cached.postCount} post${cached.postCount === 1 ? '' : 's'}`;
@@ -429,7 +431,34 @@ function buildGridThumb(item, itemsArray, index) {
   const el = thumb.querySelector('img, video');
   el.addEventListener('contextmenu', (e) => e.preventDefault());
   el.addEventListener('dragstart', (e) => e.preventDefault());
+
+  // Tap-and-hold on one of your own posts is the other way into bulk-select
+  // (besides the "select" button) — matches the gesture people expect from
+  // a photo-gallery grid. Only live on #profileGrid, same as the click-time
+  // selection toggle below; everywhere else a long-press does nothing extra.
+  let pressTimer = null;
+  let longPressed = false;
+  const startPress = () => {
+    if (selection || !thumb.closest('#profileGrid')) return;
+    longPressed = false;
+    pressTimer = setTimeout(() => {
+      longPressed = true;
+      pressTimer = null;
+      if (navigator.vibrate) navigator.vibrate(12);
+      enterSelection();
+      selection.ids.add(item.id);
+      thumb.classList.add('selected');
+      updateSelectionBar();
+    }, LONG_PRESS_MS);
+  };
+  const cancelPress = () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } };
+  thumb.addEventListener('pointerdown', startPress);
+  thumb.addEventListener('pointerup', cancelPress);
+  thumb.addEventListener('pointerleave', cancelPress);
+  thumb.addEventListener('pointercancel', cancelPress);
+
   thumb.addEventListener('click', () => {
+    if (longPressed) { longPressed = false; return; }
     if (selection && thumb.closest('#profileGrid')) {
       const id = item.id;
       if (selection.ids.has(id)) { selection.ids.delete(id); thumb.classList.remove('selected'); }
@@ -509,10 +538,20 @@ async function loadProfilePage(first = false) {
 }
 
 $('#profileClose').addEventListener('click', () => profileDialog.close());
-profileDialog.addEventListener('close', () => { exitSelection(); profileGrid.innerHTML = ''; profileAlbums.innerHTML = ''; profileState = null; $('#profilePostCount').textContent = ''; });
+profileDialog.addEventListener('close', () => {
+  exitSelection();
+  profileGrid.innerHTML = '';
+  profileAlbums.innerHTML = '';
+  closeSaved();
+  closeArchived();
+  profileState = null;
+  $('#profilePostCount').textContent = '';
+});
 
 // --- saved collections (Favorites + any named collections) ---
-const savedDialog = $('#savedDialog');
+// Shown inline inside the profile dialog's "favorites" tab (see
+// #profileTabs below), the same way albums and archived are — not its own
+// screen to navigate away to.
 const savedTabs = $('#savedTabs');
 const savedGrid = $('#savedGrid');
 let savedState = null; // { collection, cursor, loading, gen, items: [] }
@@ -521,10 +560,7 @@ const savedSentinelObserver = new IntersectionObserver((entries) => {
 }, { rootMargin: '600px 0px' });
 savedSentinelObserver.observe($('#savedSentinel'));
 
-profileTabs.querySelector('[data-tab="favorites"]').addEventListener('click', () => { profileDialog.close(); openSaved(); });
-
 async function openSaved() {
-  savedDialog.showModal();
   savedTabs.innerHTML = '';
   savedGrid.setAttribute('aria-busy', 'true');
   savedGrid.innerHTML = Array.from({ length: 9 }, (_, i) => `<span class="skTile shim" style="--i:${i}" aria-hidden="true"></span>`).join('');
@@ -604,11 +640,10 @@ async function loadSavedPage(first = false) {
   }
 }
 
-$('#savedClose').addEventListener('click', () => savedDialog.close());
-savedDialog.addEventListener('close', () => { savedGrid.innerHTML = ''; savedTabs.innerHTML = ''; savedState = null; });
+function closeSaved() { savedGrid.innerHTML = ''; savedTabs.innerHTML = ''; savedState = null; }
 
 // --- archived posts (own only) ---
-const archivedDialog = $('#archivedDialog');
+// Also shown inline inside the profile dialog's "archived" tab.
 const archivedGrid = $('#archivedGrid');
 let archivedState = null;
 const archivedSentinelObserver = new IntersectionObserver((entries) => {
@@ -616,27 +651,43 @@ const archivedSentinelObserver = new IntersectionObserver((entries) => {
 }, { rootMargin: '600px 0px' });
 archivedSentinelObserver.observe($('#archivedSentinel'));
 
-profileTabs.querySelector('[data-tab="archived"]').addEventListener('click', () => { profileDialog.close(); openArchived(); });
-profileTabs.querySelector('[data-tab="settings"]').addEventListener('click', () => { profileDialog.close(); openSettings(); });
-
-// Unlike favorites/archived/settings (separate concerns with their own
-// dialogs), albums are "your photos, grouped" — so the albums tab shows
-// them right where the posts grid was, the same way the photos tab does,
-// instead of leaving the profile to open a whole other screen.
-profileTabs.querySelector('[data-tab="albums"]').addEventListener('click', async () => {
-  profileTabs.querySelectorAll('.profileTab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === 'albums')));
-  exitSelection();
-  profilePostsToolbar.hidden = true;
+// Posts, favorites, albums and archived are all "your photos, grouped
+// differently" — so every one of them shows right where the posts grid
+// was, the same panel swapping in place, instead of leaving the profile
+// to open a whole other screen. Only settings (a distinct, non-browsing
+// concern) still opens its own dialog.
+function hideProfilePanes() {
   profileGrid.hidden = true;
-  profileAlbums.hidden = false;
-  await loadProfileAlbums(profileState ? profileState.user : me);
-});
-profileTabs.querySelector('[data-tab="posts"]').addEventListener('click', () => {
-  profileTabs.querySelectorAll('.profileTab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === 'posts')));
   profileAlbums.hidden = true;
-  profileAlbums.innerHTML = '';
-  profileGrid.hidden = false;
-  profilePostsToolbar.hidden = !(profileState && profileState.user === me);
+  savedTabs.hidden = true;
+  savedGrid.hidden = true;
+  archivedGrid.hidden = true;
+}
+
+async function selectProfileTab(tab) {
+  if (tab === 'settings') { profileDialog.close(); openSettings(); return; }
+  profileTabs.querySelectorAll('.profileTab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === tab)));
+  exitSelection();
+  hideProfilePanes();
+  profilePostsToolbar.hidden = true;
+  if (tab === 'posts') {
+    profileGrid.hidden = false;
+    profilePostsToolbar.hidden = !(profileState && profileState.user === me);
+  } else if (tab === 'favorites') {
+    savedTabs.hidden = false;
+    savedGrid.hidden = false;
+    await openSaved();
+  } else if (tab === 'albums') {
+    profileAlbums.hidden = false;
+    await loadProfileAlbums(profileState ? profileState.user : me);
+  } else if (tab === 'archived') {
+    archivedGrid.hidden = false;
+    await openArchived();
+  }
+}
+
+profileTabs.querySelectorAll('.profileTab').forEach((t) => {
+  t.addEventListener('click', () => selectProfileTab(t.dataset.tab));
 });
 
 async function loadProfileAlbums(user) {
@@ -815,12 +866,13 @@ $('#settingsLogout').addEventListener('click', async () => {
 });
 
 async function openArchived() {
-  archivedDialog.showModal();
   archivedGrid.setAttribute('aria-busy', 'true');
   archivedGrid.innerHTML = Array.from({ length: 9 }, (_, i) => `<span class="skTile shim" style="--i:${i}" aria-hidden="true"></span>`).join('');
   archivedState = { cursor: null, loading: false, gen: (archivedState?.gen || 0) + 1, items: [] };
   loadArchivedPage(true);
 }
+
+function closeArchived() { archivedGrid.innerHTML = ''; archivedState = null; }
 
 async function loadArchivedPage(first = false) {
   const state = archivedState;
@@ -861,7 +913,9 @@ async function loadArchivedPage(first = false) {
   for (const item of data.items) {
     const itemIndex = state.items.length;
     state.items.push(item);
-    archivedGrid.appendChild(buildGridThumb(item, state.items, itemIndex));
+    const thumb = buildGridThumb(item, state.items, itemIndex);
+    addRestoreButton(thumb, item.id);
+    archivedGrid.appendChild(thumb);
   }
   state.cursor = data.nextCursor;
   if (first && !data.items.length) {
@@ -872,8 +926,42 @@ async function loadArchivedPage(first = false) {
   }
 }
 
-$('#archivedClose').addEventListener('click', () => archivedDialog.close());
-archivedDialog.addEventListener('close', () => { archivedGrid.innerHTML = ''; archivedState = null; });
+function archivedEmptyState() {
+  archivedGrid.replaceChildren(buildState({
+    expression: 'sleeping', title: 'nothing archived',
+    text: 'Archive a post from its \u2026 menu and it\u2019ll show up here, hidden from everyone else.',
+  }));
+}
+
+// A small overlay button on each archived tile to bring it back — the
+// opposite of the videoMark badge (top-right), reusing the same restore
+// icon as a "try again" action elsewhere. Unarchiving is non-destructive
+// (nothing is deleted, see functions/api/media/[id]/archive.js), so it
+// doesn't need a confirmation step the way deleting or logging out do.
+function addRestoreButton(thumb, mediaId) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'restoreMark';
+  btn.setAttribute('aria-label', 'unarchive');
+  btn.innerHTML = '<svg class="ico"><use href="#i-retry"/></svg>';
+  btn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await fetch(`/api/media/${mediaId}/archive`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ archived: false }),
+      });
+      if (!r.ok) { btn.disabled = false; return; }
+      thumb.remove();
+      if (archivedState) archivedState.items = archivedState.items.filter((it) => it.id !== mediaId);
+      if (!archivedGrid.querySelector('.profileThumb')) archivedEmptyState();
+    } catch {
+      btn.disabled = false;
+    }
+  });
+  thumb.appendChild(btn);
+}
 
 // --- save/favorite button + the "save to a collection or album" picker ---
 // A tap quick-saves to Favorites (matches the love button's one-tap feel);

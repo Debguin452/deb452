@@ -442,6 +442,12 @@ search { display: block; margin: 1rem; }
 }
 .profileThumb .videoMark { position: absolute; top: .4rem; right: .4rem; width: 1.7rem; height: 1.7rem; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.5); color: #fff; backdrop-filter: blur(6px); }
 .profileThumb .videoMark .ico { width: 1rem; height: 1rem; }
+.profileThumb .restoreMark {
+  all: unset; position: absolute; top: .4rem; right: .4rem; width: 1.9rem; height: 1.9rem; border-radius: 50%;
+  display: grid; place-items: center; background: rgba(0,0,0,.55); color: #fff; backdrop-filter: blur(6px); cursor: pointer;
+}
+.profileThumb .restoreMark:disabled { opacity: .5; cursor: default; }
+.profileThumb .restoreMark .ico { width: 1.1rem; height: 1.1rem; }
 .profileThumb .thumbStats {
   position: absolute; inset: 0; display: none; align-items: center; justify-content: center; gap: 1.1rem;
   background: rgba(0,0,0,.35); color: #fff; font-weight: 650;
@@ -454,22 +460,25 @@ search { display: block; margin: 1rem; }
 #profileLoadingMore { text-align: center; opacity: .55; font-size: .85rem; padding: 1rem 0; }
 #profileSentinel { height: 1px; }
 
-/* --- saved collections / archived posts: same full-screen grid dialog
-   shape as the profile dialog, just with a tab row (saved) or a single
-   grid (archived) instead of a profile header. --- */
-#savedDialog, #archivedDialog, #albumsDialog {
+/* --- saved collections / archived posts: shown inline inside the profile
+   dialog now (see #profileTabs), reusing the same grid shape as the posts
+   and album tabs — #savedTabs is just a pill row (same pattern as
+   #profileTabs) for picking which named collection to show. --- */
+#albumsDialog {
   width: 100vw; height: 100dvh; max-width: 100vw; max-height: 100dvh; padding: 0; border-radius: 0;
   background: var(--bg); color: var(--fg);
 }
-#savedDialog[open], #archivedDialog[open], #albumsDialog[open] { animation: fade .25s ease both; }
-#savedClose, #archivedClose, #albumsClose, #albumsBack {
+#albumsDialog[open] { animation: fade .25s ease both; }
+#albumsClose, #albumsBack {
   position: sticky; top: .8rem; inset-inline-start: .8rem; z-index: 2; border: 0; background: rgba(0,0,0,.08);
   border-radius: 50%; width: 2.4rem; height: 2.4rem; display: grid; place-items: center; cursor: pointer; margin: .8rem;
 }
 #albumsBack { margin-inline-start: 3.6rem; margin-top: -2.8rem; }
-#savedHead, #archivedHead, #albumsHead { text-align: center; margin-top: -2rem; }
-#savedHead h2, #archivedHead h2, #albumsHead h2 { margin: 0; }
-#savedTabs { display: flex; gap: .5rem; overflow-x: auto; padding: .8rem 1rem 1rem; }
+#albumsHead { text-align: center; margin-top: -2rem; }
+#albumsHead h2 { margin: 0; }
+#savedTabs {
+  display: flex; gap: .4rem; overflow-x: auto; padding: .2rem 1rem 1rem; justify-content: center;
+}
 #savedTabs button {
   all: unset; cursor: pointer; white-space: nowrap; font-size: .85rem; font-weight: 600;
   padding: .4rem .9rem; border-radius: 999px; background: var(--surface); opacity: .7;
@@ -495,7 +504,10 @@ search { display: block; margin: 1rem; }
   aspect-ratio: 1; width: 100%; border-radius: 12px; overflow: hidden; background: var(--bg);
   display: grid; place-items: center;
 }
-.albumCover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.albumCover img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+  user-select: none; -webkit-user-drag: none; -webkit-touch-callout: none;
+}
 .albumCover .ico { width: 2rem; height: 2rem; opacity: .4; }
 .albumCard b { font-size: .9rem; width: 100%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .albumCard span { font-size: .78rem; opacity: .6; width: 100%; text-align: center; }

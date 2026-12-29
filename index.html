@@ -199,6 +199,13 @@
   <p id="profileLoadingMore" hidden><span class="spinner" role="status" aria-label="loading more"></span></p>
   <div id="profileSentinel" aria-hidden="true"></div>
   <div id="profileAlbums" hidden aria-busy="true"></div>
+  <div id="savedTabs" role="tablist" hidden></div>
+  <div id="savedGrid" aria-busy="true" hidden></div>
+  <p id="savedLoadingMore" hidden><span class="spinner" role="status" aria-label="loading more"></span></p>
+  <div id="savedSentinel" aria-hidden="true"></div>
+  <div id="archivedGrid" aria-busy="true" hidden></div>
+  <p id="archivedLoadingMore" hidden><span class="spinner" role="status" aria-label="loading more"></span></p>
+  <div id="archivedSentinel" aria-hidden="true"></div>
   <div id="profileSelectionBar" hidden>
     <span id="profileSelectionCount">tap posts to select</span>
     <button type="button" class="selectAction" id="selectAddAlbum"><svg class="ico"><use href="#i-album"/></svg><span>add to album</span></button>
@@ -389,24 +396,6 @@
   <div id="postViewerBody"></div>
 </dialog>
 
-<dialog id="savedDialog">
-  <button id="savedClose" type="button" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
-  <header id="savedHead">
-    <h2>saved</h2>
-  </header>
-  <div id="savedTabs" role="tablist"></div>
-  <div id="savedGrid" aria-busy="true"></div>
-  <p id="savedLoadingMore" hidden><span class="spinner" role="status" aria-label="loading more"></span></p>
-  <div id="savedSentinel" aria-hidden="true"></div>
-</dialog>
-
-<dialog id="archivedDialog">
-  <button id="archivedClose" type="button" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
-  <header id="archivedHead"><h2>archived</h2></header>
-  <div id="archivedGrid" aria-busy="true"></div>
-  <p id="archivedLoadingMore" hidden><span class="spinner" role="status" aria-label="loading more"></span></p>
-  <div id="archivedSentinel" aria-hidden="true"></div>
-</dialog>
 
 <dialog id="collectionsPicker">
   <button id="collectionsPickerClose" type="button" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
