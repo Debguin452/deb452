@@ -20,18 +20,25 @@ export const onRequestGet = safe(async ({ request, env, params }) => {
   if (!album) return json({ error: 'album not found' }, { status: 404 });
 
   const url = new URL(request.url);
-  const before = Number(url.searchParams.get('before'));
-  const cursor = Number.isInteger(before) ? before : Number.MAX_SAFE_INTEGER;
+  // Number(null) is 0, not NaN — so a naive `Number(searchParams.get(...))`
+  // treats "no cursor given" (the very first page) as "before post 0",
+  // which matches nothing and made every freshly-opened album look empty.
+  // `|| 0` then `|| null` collapses both "absent" and "0" to null, which
+  // the query below reads as "no upper bound".
+  const cursor = Number(url.searchParams.get('before') || 0) || null;
 
   // Archived posts stay out of an album's visible contents (same rule as
   // the feed/profile) but keep their row in album_posts — unarchiving
   // brings them straight back without needing to re-add them.
+  const clauses = ["p.album_id = ?", "m.status = 'complete'", 'm.archived_at IS NULL'];
+  const args = [id];
+  if (cursor) { clauses.push('m.id < ?'); args.push(cursor); }
   const { results } = await env.DB.prepare(
     `SELECT m.id, m.username, m.kind, m.caption, m.created_at, m.width, m.height, m.original_size, m.true_original_size
        FROM album_posts p JOIN media m ON m.id = p.media_id
-      WHERE p.album_id = ? AND m.status = 'complete' AND m.archived_at IS NULL AND m.id < ?
+      WHERE ${clauses.join(' AND ')}
       ORDER BY m.id DESC LIMIT ?`
-  ).bind(id, cursor, PAGE_SIZE).all();
+  ).bind(...args, PAGE_SIZE).all();
 
   let items = [];
   if (results.length) {

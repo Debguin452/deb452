@@ -41,6 +41,7 @@ const friendsSection = $('#friendsSection');
 const friendsList = $('#friendsList');
 const profileDialog = $('#profileDialog');
 const profileGrid = $('#profileGrid');
+const profileAlbums = $('#profileAlbums');
 const profileTabs = $('#profileTabs');
 const profilePostsToolbar = $('#profilePostsToolbar');
 const profileSelectBtn = $('#profileSelectBtn');
@@ -359,6 +360,9 @@ function openProfile(user) {
   profileTabs.hidden = !isMe;
   profilePostsToolbar.hidden = !isMe;
   profileTabs.querySelectorAll('.profileTab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === 'posts')));
+  profileAlbums.hidden = true;
+  profileAlbums.innerHTML = '';
+  profileGrid.hidden = false;
   const cached = friendsCache.find((u) => u.user === user);
   const count = $('#profilePostCount');
   if (cached) count.textContent = `${cached.postCount} post${cached.postCount === 1 ? '' : 's'}`;
@@ -505,7 +509,7 @@ async function loadProfilePage(first = false) {
 }
 
 $('#profileClose').addEventListener('click', () => profileDialog.close());
-profileDialog.addEventListener('close', () => { exitSelection(); profileGrid.innerHTML = ''; profileState = null; $('#profilePostCount').textContent = ''; });
+profileDialog.addEventListener('close', () => { exitSelection(); profileGrid.innerHTML = ''; profileAlbums.innerHTML = ''; profileState = null; $('#profilePostCount').textContent = ''; });
 
 // --- saved collections (Favorites + any named collections) ---
 const savedDialog = $('#savedDialog');
@@ -613,11 +617,63 @@ const archivedSentinelObserver = new IntersectionObserver((entries) => {
 archivedSentinelObserver.observe($('#archivedSentinel'));
 
 profileTabs.querySelector('[data-tab="archived"]').addEventListener('click', () => { profileDialog.close(); openArchived(); });
-profileTabs.querySelector('[data-tab="albums"]').addEventListener('click', () => { profileDialog.close(); openAlbums(me); });
 profileTabs.querySelector('[data-tab="settings"]').addEventListener('click', () => { profileDialog.close(); openSettings(); });
+
+// Unlike favorites/archived/settings (separate concerns with their own
+// dialogs), albums are "your photos, grouped" — so the albums tab shows
+// them right where the posts grid was, the same way the photos tab does,
+// instead of leaving the profile to open a whole other screen.
+profileTabs.querySelector('[data-tab="albums"]').addEventListener('click', async () => {
+  profileTabs.querySelectorAll('.profileTab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === 'albums')));
+  exitSelection();
+  profilePostsToolbar.hidden = true;
+  profileGrid.hidden = true;
+  profileAlbums.hidden = false;
+  await loadProfileAlbums(profileState ? profileState.user : me);
+});
 profileTabs.querySelector('[data-tab="posts"]').addEventListener('click', () => {
   profileTabs.querySelectorAll('.profileTab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === 'posts')));
+  profileAlbums.hidden = true;
+  profileAlbums.innerHTML = '';
+  profileGrid.hidden = false;
+  profilePostsToolbar.hidden = !(profileState && profileState.user === me);
 });
+
+async function loadProfileAlbums(user) {
+  profileAlbums.setAttribute('aria-busy', 'true');
+  profileAlbums.innerHTML = Array.from({ length: 4 }, (_, i) => `<span class="albumCover shim" style="--i:${i}" aria-hidden="true"></span>`).join('');
+  let mine = [];
+  try {
+    const r = await fetch('/api/albums');
+    const all = r.ok ? (await r.json()).albums : [];
+    mine = all.filter((a) => a.owner === user);
+  } catch { mine = []; }
+  if (profileAlbums.hidden) return; // tab switched away while loading
+  profileAlbums.setAttribute('aria-busy', 'false');
+  if (!mine.length) {
+    profileAlbums.innerHTML = '';
+    profileAlbums.appendChild(buildState({
+      expression: 'sleeping', title: 'no albums yet',
+      text: user === me ? 'Hold the bookmark button on a post and add it to a new album.' : `${user} hasn\u2019t made any albums yet.`,
+    }));
+    return;
+  }
+  profileAlbums.innerHTML = mine.map((a) => `
+    <button type="button" class="albumCard" data-id="${a.id}">
+      <span class="albumCover">${a.coverMediaId ? `<img src="/api/media/${a.coverMediaId}" loading="lazy" alt="">` : '<svg class="ico"><use href="#i-album"/></svg>'}</span>
+      <b>${escapeHtml(a.name)}</b>
+      <span>${a.postCount} post${a.postCount === 1 ? '' : 's'}</span>
+    </button>`).join('');
+  profileAlbums.querySelectorAll('.albumCard').forEach((card) => {
+    card.addEventListener('click', () => {
+      const album = mine.find((a) => a.id === Number(card.dataset.id));
+      if (!album) return;
+      albumsOwnerFilter = user;
+      albumsDialog.showModal();
+      openAlbumDetail(album);
+    });
+  });
+}
 
 profileSelectBtn.addEventListener('click', () => (selection ? exitSelection() : enterSelection()));
 $('#selectCancel').addEventListener('click', exitSelection);
@@ -751,7 +807,12 @@ $('#usernameForm').addEventListener('submit', async (e) => {
   }
 });
 
-$('#settingsLogout').addEventListener('click', () => { settingsDialog.close(); doLogout(); });
+$('#settingsLogout').addEventListener('click', async () => {
+  const ok = await askConfirm({ title: 'log out?', message: 'You can sign back in anytime.', confirmLabel: 'log out', danger: true });
+  if (!ok) return;
+  settingsDialog.close();
+  doLogout();
+});
 
 async function openArchived() {
   archivedDialog.showModal();
@@ -1764,7 +1825,10 @@ function commentLi(id, c) {
 
 function wireCommentDelete(li, mediaId) {
   const btn = li.querySelector('.deleteBtn');
-  if (btn) btn.addEventListener('click', () => deleteComment(mediaId, li));
+  if (btn) btn.addEventListener('click', async () => {
+    const ok = await askConfirm({ title: 'delete this comment?', message: 'This can\u2019t be undone.', confirmLabel: 'delete', danger: true });
+    if (ok) deleteComment(mediaId, li);
+  });
 }
 
 async function toggleComments(id, section) {

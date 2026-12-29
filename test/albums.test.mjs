@@ -63,6 +63,24 @@ test('creating an album, renaming it, and listing it round-trips, with post coun
   assert.equal(after.albums[0].name, 'Travels 2026');
 });
 
+test('opening an album with no cursor returns its posts on the first page (regression: an absent `before` must not be read as "before post 0")', async () => {
+  const e = env();
+  await seedUser(e.DB, 'alice');
+  const cookie = await sessionCookie(e, 'alice');
+  const postA = await seedMedia(e.DB, 'alice', 1000);
+  const postB = await seedMedia(e.DB, 'alice', 2000);
+
+  const created = await (await albumsPost({ request: req('/api/albums', cookie, { method: 'POST', body: { name: 'Trip', mediaIds: [postA, postB] } }), env: e })).json();
+
+  const opened = await (await albumGet({ request: req(`/api/albums/${created.id}`, cookie), env: e, params: { id: String(created.id) } })).json();
+  assert.equal(opened.items.length, 2);
+  assert.deepEqual(opened.items.map((i) => i.id).sort((x, y) => x - y), [postA, postB].sort((x, y) => x - y));
+  assert.equal(opened.nextBefore, null);
+
+  const secondPage = await (await albumGet({ request: req(`/api/albums/${created.id}?before=${Math.min(postA, postB)}`, cookie), env: e, params: { id: String(created.id) } })).json();
+  assert.equal(secondPage.items.length, 0);
+});
+
 test('only the album owner can rename, delete, or change its membership', async () => {
   const e = env();
   await seedUser(e.DB, 'alice');
