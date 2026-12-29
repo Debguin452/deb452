@@ -38,7 +38,7 @@ async function main() {
   ensureDir(DIST);
 
   // 1. minify JS + CSS
-  await build({ entryPoints: ['app.js'], outfile: `${DIST}/app.js`, bundle: true, minify: true, format: 'esm', target: 'es2022' });
+  await build({ entryPoints: ['app.js'], outdir: DIST, bundle: true, splitting: true, minify: true, format: 'esm', target: 'es2022' });
   await build({ entryPoints: ['style.css'], outfile: `${DIST}/style.css`, minify: true });
 
   // 2. copy everything else as-is (functions run on the edge, not through esbuild)

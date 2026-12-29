@@ -24,7 +24,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
 
-  if (url.pathname.startsWith('/icons/')) {
+  if (url.pathname.startsWith('/icons/') || url.pathname.startsWith('/fonts/')) {
     event.respondWith(caches.open(ICON_CACHE).then(async (cache) => {
       const hit = await cache.match(req);
       if (hit) return hit;

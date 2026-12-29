@@ -85,6 +85,9 @@ function mountPenguins(root = document) {
       el.innerHTML = pip(el.dataset.pip);
       el.dataset.pipDone = el.dataset.pip;
     }
+    if (el.matches('.mascot, .uploadPip, .profilePip, .notifyPip, .friendsPip')) {
+      import('./js/mascot3d.js').then((m) => m.attach(el)).catch(() => {});
+    }
   });
 }
 
@@ -1308,7 +1311,7 @@ $('#newAlbumForm').addEventListener('submit', async (e) => {
 $('#albumRename').addEventListener('click', async () => {
   if (!albumDetailState) return;
   const current = albumDetailState.album.name;
-  const name = prompt('Rename album', current);
+  const name = await askName('Rename album', current);
   if (!name || !name.trim() || name.trim() === current) return;
   try {
     const r = await fetch(`/api/albums/${albumDetailState.album.id}`, {
@@ -2079,6 +2082,16 @@ function startEditCaption(id, captionEl) {
 // (Esc, backdrop click, closing some other way) — every path through
 // <dialog>'s 'close' event is covered, so this never hangs the caller.
 const confirmDialogEl = $('#confirmDialog');
+async function askName(title, value) {
+  const input = Object.assign(document.createElement('input'), { value, maxLength: 60, ariaLabel: title });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#confirmOk').click(); } });
+  $('#confirmMessage').after(input);
+  const answer = askConfirm({ title, message: '', confirmLabel: 'save' });
+  input.select();
+  const ok = await answer;
+  input.remove();
+  return ok ? input.value : null;
+}
 function askConfirm({ title, message, confirmLabel = 'confirm', cancelLabel = 'cancel', danger = false }) {
   return new Promise((resolve) => {
     $('#confirmTitle').textContent = title;
