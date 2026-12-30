@@ -262,6 +262,8 @@ function showAppView(view) {
   fab.hidden = !onFeed;
   mobileHome.setAttribute('aria-current', onFeed ? 'page' : 'false');
   mobileFriends.setAttribute('aria-current', onFeed ? 'false' : 'page');
+  if (!onFeed && history.state?.view !== 'friends') history.pushState({ view: 'friends' }, '');
+  else if (onFeed && history.state?.view === 'friends') history.back();
   if (!onFeed) loadFriends();
   else window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -1879,7 +1881,7 @@ async function toggleLove(id, btn) {
   const was = btn.getAttribute('aria-pressed') === 'true';
   const count = Number(btn.querySelector('.loveCount').textContent) || 0;
   setLove(btn, !was, Math.max(0, count + (was ? -1 : 1)));
-  if (!was) { celebrate(btn); riseHearts(btn); pluck(); }
+  if (!was) { burstHeart(btn.closest('.post')?.querySelector('.postMedia')); pluck(); }
   btn.disabled = true;
   try {
     const r = await fetch(`/api/media/${id}/love`, { method: 'POST' });
@@ -1896,16 +1898,39 @@ async function toggleLove(id, btn) {
 }
 
 function loveOnDoubleTap(id, btn, media) {
-  burstHeart(media);
-  if (btn.getAttribute('aria-pressed') !== 'true') toggleLove(id, btn);
+  if (btn.getAttribute('aria-pressed') === 'true') burstHeart(media);
+  else toggleLove(id, btn);
 }
 
 function burstHeart(media) {
-  const heart = document.createElement('div');
-  heart.className = 'heartBurst';
-  heart.innerHTML = '<svg class="ico" viewBox="0 0 24 24"><use href="#i-heart"/></svg>';
-  media.appendChild(heart);
-  heart.addEventListener('animationend', () => heart.remove());
+  if (!media || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const rise = media.clientHeight / 2;
+  const heart = (size) => {
+    const el = document.createElement('span');
+    el.className = 'loveFly';
+    el.textContent = '\u2665';
+    el.style.fontSize = `${size}rem`;
+    media.append(el);
+    return el;
+  };
+  const at = (x, y, scale) => `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${scale})`;
+  const lead = heart(1.6);
+  lead.animate([
+    { transform: at(0, 0, .5), opacity: 0 },
+    { transform: at(0, -rise * .3, 1), opacity: 1, offset: .2 },
+    { transform: at(0, -rise, 1.2), opacity: 1, offset: .75 },
+    { transform: at(0, -rise, 3.2), opacity: 0 },
+  ], { duration: 850, easing: 'cubic-bezier(.25,.8,.3,1)', fill: 'both' }).onfinish = () => lead.remove();
+  for (let i = 0; i < 10; i++) {
+    const spark = heart(1 + (i % 3) * .3);
+    const angle = i / 10 * Math.PI * 2;
+    const reach = 60 + (i % 2) * 35;
+    spark.animate([
+      { transform: at(0, -rise, .3), opacity: 0 },
+      { opacity: 1, offset: .15 },
+      { transform: at(Math.cos(angle) * reach, -rise + Math.sin(angle) * reach + 18, 1), opacity: 0 },
+    ], { duration: 650, delay: 640, easing: 'cubic-bezier(.15,.8,.3,1)', fill: 'both' }).onfinish = () => spark.remove();
+  }
 }
 
 function commentLi(id, c) {
@@ -2944,26 +2969,6 @@ function pluck() {
   } catch {}
 }
 
-function riseHearts(btn) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const to = btn.getBoundingClientRect();
-  const x = to.left + 12, y = to.top + 8;
-  for (let i = 0; i < 7; i++) {
-    const heart = document.createElement('span');
-    heart.className = 'risingHeart';
-    heart.textContent = '\u2665';
-    heart.style.fontSize = `${1 + Math.random() * 1.2}rem`;
-    document.body.append(heart);
-    const startX = x + (Math.random() - .5) * 180;
-    heart.animate([
-      { transform: `translate(${startX}px, ${innerHeight}px) scale(.6)`, opacity: 0 },
-      { opacity: 1, offset: .2 },
-      { transform: `translate(${x + (Math.random() - .5) * 60}px, ${y}px) scale(1.2)`, opacity: 1, offset: .82 },
-      { transform: `translate(${x}px, ${y - 30}px) scale(.4)`, opacity: 0 },
-    ], { duration: 750 + Math.random() * 350, delay: i * 45, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'both' }).onfinish = () => heart.remove();
-  }
-}
-
 let swipeFrom = null;
 toastEl.addEventListener('pointerdown', (e) => { swipeFrom = e.clientY; toastEl.setPointerCapture(e.pointerId); });
 toastEl.addEventListener('pointerup', (e) => {
@@ -2998,3 +3003,49 @@ $('#monthPickerLabel').addEventListener('click', (e) => {
   e.preventDefault();
   try { input.showPicker(); } catch { input.focus(); }
 });
+
+const goHome = () => {
+  for (const d of dockable) if (d.open) d.close();
+  showAppView('feed');
+};
+for (const d of dockable) d.addEventListener('cancel', (e) => {
+  const up = $('#albumsBack');
+  if (d.id === 'albumsDialog' && !up.hidden) { e.preventDefault(); up.click(); } else goHome();
+});
+window.addEventListener('popstate', () => { if (!friendsSection.hidden) goHome(); });
+
+let pinch = null, pinchedAt = 0;
+const spread = (t) => ({
+  gap: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY),
+  x: (t[0].clientX + t[1].clientX) / 2,
+  y: (t[0].clientY + t[1].clientY) / 2,
+});
+document.addEventListener('touchstart', (e) => {
+  const media = e.touches.length === 2 && e.target.closest('.postMedia');
+  if (!media) return;
+  const box = media.getBoundingClientRect();
+  pinch = { media, box, start: spread(e.touches) };
+  media.classList.add('pinching');
+}, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  if (e.touches.length < 2) return;
+  e.preventDefault();
+  if (!pinch) return;
+  const now = spread(e.touches), { box, start, media } = pinch;
+  const scale = Math.max(1, Math.min(4, now.gap / start.gap));
+  const x = now.x - box.left - (start.x - box.left) * scale;
+  const y = now.y - box.top - (start.y - box.top) * scale;
+  for (const el of media.querySelectorAll('img, video')) el.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+}, { passive: false });
+for (const type of ['touchend', 'touchcancel']) document.addEventListener(type, (e) => {
+  if (!pinch || e.touches.length >= 2) return;
+  pinch.media.classList.remove('pinching');
+  for (const el of pinch.media.querySelectorAll('img, video')) el.style.transform = '';
+  pinch = null;
+  pinchedAt = Date.now();
+});
+for (const type of ['click', 'pointerup']) document.addEventListener(type, (e) => {
+  if ((pinch || Date.now() - pinchedAt < 350) && e.target.closest('.postMedia')) e.stopPropagation();
+}, true);
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input, textarea')) e.preventDefault(); });

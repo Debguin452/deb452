@@ -1,5 +1,5 @@
-@font-face { font-family: "EB Garamond"; src: url("/fonts/eb-garamond.woff2") format("woff2"); font-weight: 400 800; font-display: swap; }
-@font-face { font-family: "EB Garamond"; src: url("/fonts/eb-garamond-italic.woff2") format("woff2"); font-weight: 400 800; font-style: italic; font-display: swap; }
+@font-face { font-family: "EB Garamond"; src: url("/fonts/eb-garamond.woff2") format("woff2"); font-weight: 400 800; font-display: block; }
+@font-face { font-family: "EB Garamond"; src: url("/fonts/eb-garamond-italic.woff2") format("woff2"); font-weight: 400 800; font-style: italic; font-display: block; }
 :root {
   --ink: oklch(.16 .008 86);
   --ink-2: oklch(.22 .012 86);
@@ -46,7 +46,7 @@
 [hidden] { display: none !important; }
 html {
   scroll-padding-top: env(safe-area-inset-top, 0px); accent-color: var(--accent); scroll-behavior: smooth;
-  touch-action: manipulation; /* no native double-tap zoom, no 300ms tap delay */
+  touch-action: pan-x pan-y;
 }
 
 body {
@@ -858,7 +858,6 @@ dialog h3 { text-transform: none; letter-spacing: 0; }
 .postHead .when { font-variant-numeric: tabular-nums; }
 .caption { line-height: 1.5; overflow-wrap: anywhere; }
 .commentForm input { min-width: 0; }
-@media (max-width: 480px) { .mediaFrame { margin: 0; } .postMedia { border-radius: 0; } }
 dialog, dialog::backdrop { transition: opacity .16s ease-in, translate .16s ease-in, overlay .16s allow-discrete, display .16s allow-discrete; }
 dialog:not([open]), dialog:not([open])::backdrop { opacity: 0; }
 dialog:not([open]) { translate: 0 8px; }
@@ -889,9 +888,6 @@ dialog[id] > button[aria-label="close"], #albumsDialog > #albumsBack { box-sizin
 .menuItem { justify-content: flex-start; width: 100%; }
 #albumsHead { text-align: start; padding-inline: 1rem; }
 .albumCard, .albumCard b, .albumCard span { text-align: start; align-items: flex-start; }
-.risingHeart { position: fixed; top: 0; left: 0; z-index: 60; color: #ff4d6d; pointer-events: none; }
-.loveBtn[aria-pressed="true"] .ico { animation: heartPop .55s cubic-bezier(.3, 1.8, .5, 1); }
-@keyframes heartPop { 0% { scale: .3; translate: 0 14px; } 60% { scale: 1.45; translate: 0 -3px; } 100% { scale: 1; translate: 0 0; } }
 @media (max-width: 640px) {
   #mobileBar { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; justify-items: center; }
   #mobileBar button { width: 100%; min-width: 0; transition: scale .3s var(--spring), opacity .2s ease; }
@@ -902,10 +898,6 @@ dialog[id] > button[aria-label="close"], #albumsDialog > #albumsBack { box-sizin
 }
 .awake[data-pip="sleeping"]::after { content: none; }
 #toast { width: max-content; }
-@font-face { font-family: Luxena; src: url("/fonts/luxena.woff2") format("woff2"), url("/fonts/luxena.ttf") format("truetype"); font-display: swap; }
-@font-face { font-family: "Cormorant Garamond"; src: url("/fonts/cormorant-garamond.woff2") format("woff2"); font-weight: 400 800; font-display: swap; }
-:root { --display: Luxena, "Cormorant Garamond", var(--serif); }
-h1, h2, h3, .postHead .who { font-family: var(--display); letter-spacing: .01em; }
 header > h1 { margin-inline-end: auto; }
 #storageMeter { order: -1; max-width: none; }
 #storageText { text-align: start; }
@@ -916,4 +908,17 @@ header > h1 { margin-inline-end: auto; }
 @media (max-width: 640px) {
   #profileDialog, #albumsDialog { padding-bottom: calc(var(--mobile-bar-h) + 1.5rem); }
   #mobileBar:has(.picked) button[aria-current="page"]:not(.picked) { opacity: .75; color: inherit; }
+}
+*:not(input, textarea) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+img, video, svg { -webkit-user-drag: none; }
+code, kbd, pre, small, b, strong, em, i, meter { font-family: var(--serif); }
+.postMedia { touch-action: pan-y; }
+.postMedia img, .postMedia video { transform-origin: 0 0; }
+.postMedia.pinching img, .postMedia.pinching video { transition: none; }
+#savedTabs:has(> button:only-child) { display: none; }
+.loveFly { position: absolute; left: 50%; top: 100%; z-index: 3; color: #ff4d6d; font-size: 1.4rem; line-height: 1; pointer-events: none; }
+@media (max-width: 640px) {
+  #mobileBar button.picked, #mobileBar button[aria-current="page"] { color: var(--accent); opacity: 1; }
+  #mobileBar:has(#mobileFriends[hidden]) #mobileUpload { position: static; width: 3.2rem; height: 3.2rem; }
+  #mobileBar #mobileUpload { color: var(--on-accent); }
 }
