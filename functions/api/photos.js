@@ -131,7 +131,7 @@ export async function chronologicalPage(env, user, { cursor, filterUser, filterM
   return { items, nextCursor };
 }
 
-export async function rankedPage(env, user, cursorRaw, { excludeUser } = {}) {
+export async function rankedPage(env, user, cursorRaw, { excludeUser, seed } = {}) {
   const { before, pending: pendingIds, exhausted: wasExhausted } = decodeFeedCursor(cursorRaw);
   const needed = wasExhausted ? 0 : Math.max(0, TARGET_BUFFER_SIZE - pendingIds.length);
 
@@ -181,7 +181,13 @@ export async function rankedPage(env, user, cursorRaw, { excludeUser } = {}) {
   }
 
   const now = Date.now();
-  const daySalt = new Date().toISOString().slice(0, 10);
+  // A client-supplied seed (one generated fresh each time the app opens, see
+  // app.js) reshuffles the discovery jitter for that whole session — scroll
+  // as much as you like and the order stays put, but close and reopen the
+  // app and it deals the deck again. Older clients (or anything hitting this
+  // endpoint directly) that don't send one fall back to a once-a-day salt so
+  // the feed still isn't static.
+  const shuffleSalt = seed || new Date().toISOString().slice(0, 10);
   const ranked = candidates
     .map((row) => ({
       ...row,
@@ -191,7 +197,7 @@ export async function rankedPage(env, user, cursorRaw, { excludeUser } = {}) {
         stats.commentCount[row.id] || 0,
         familiarAuthors.has(row.username),
         now,
-        daySalt,
+        shuffleSalt,
       ),
     }))
     .sort((a, b) => b._score - a._score);
@@ -233,7 +239,7 @@ export const onRequestGet = safe(async ({ request, env }) => {
 
   const page = (filterUser || filterMonth || archivedOnly)
     ? await chronologicalPage(env, user, { cursor, filterUser, filterMonth, archivedOnly })
-    : await rankedPage(env, user, cursor);
+    : await rankedPage(env, user, cursor, { seed: url.searchParams.get('seed') || null });
 
   return json(page);
 });

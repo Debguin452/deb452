@@ -272,6 +272,7 @@
   <form id="uploadForm">
     <div class="uploadPip" id="uploadPip" data-pip="happy"></div>
     <h2>new post</h2>
+    <p id="composeTargetNote" hidden></p>
     <label for="file" id="dropLabel">
       <svg class="ico big"><use href="#i-upload"/></svg>
       <span>drop or choose photos / videos</span>
@@ -426,6 +427,9 @@
   </form>
   <p id="newAlbumError" role="alert"></p>
   <div id="albumsList" aria-busy="true"></div>
+  <div id="albumDetailActions" hidden>
+    <button id="albumUpload" type="button" class="ghost"><svg class="ico"><use href="#i-plus"/></svg><span>add post</span></button>
+  </div>
   <div id="albumOwnerActions" hidden>
     <button id="albumRename" type="button" class="ghost"><svg class="ico"><use href="#i-edit"/></svg><span>rename</span></button>
     <button id="albumDelete" type="button" class="ghost danger"><svg class="ico"><use href="#i-trash"/></svg><span>delete album</span></button>

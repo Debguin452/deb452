@@ -56,6 +56,11 @@ let me = null;
 let generation = 0;
 let loading = false;
 
+// Reshuffles the feed's small "discovery" jitter once per app-open (see
+// functions/api/photos.js) — scrolling keeps the order stable, but coming
+// back and opening the app again deals a fresh order.
+const feedSeed = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+
 // --- theme: an explicit light/dark choice overrides the OS preference,
 // applied immediately (before login even resolves) and persisted locally,
 // since it's a per-device display setting, not account data. ---
@@ -266,7 +271,12 @@ composeDialog.addEventListener('close', () => {
   uploadQueue.forEach((q) => URL.revokeObjectURL(q.objectUrl));
   uploadQueue = [];
   renderUploadQueue();
+  composeTargetAlbum = null;
+  $('#composeTargetNote').hidden = true;
 });
+// Set by the album detail view's "add post" button; when present, every
+// post made in this compose session also gets filed into that album.
+let composeTargetAlbum = null;
 function showAppView(view) {
   const onFeed = view === 'feed';
   memoriesSection.hidden = !onFeed || !!filter.month || !hasMemories;
@@ -1210,6 +1220,7 @@ function showAlbumsList() {
   $('#albumsBack').hidden = true;
   $('#newAlbumForm').hidden = false;
   albumsList.hidden = false;
+  $('#albumDetailActions').hidden = true;
   $('#albumOwnerActions').hidden = true;
   albumGrid.hidden = true;
   albumGrid.innerHTML = '';
@@ -1252,6 +1263,7 @@ async function openAlbumDetail(album) {
   $('#newAlbumForm').hidden = true;
   albumsList.hidden = true;
   albumGrid.hidden = false;
+  $('#albumDetailActions').hidden = !me;
   $('#albumOwnerActions').hidden = album.owner !== me;
   await loadAlbumDetailPage(true);
 }
@@ -1311,6 +1323,18 @@ async function loadAlbumDetailPage(first = false) {
 $('#albumsBack').addEventListener('click', () => showAlbumsList());
 $('#albumsClose').addEventListener('click', () => albumsDialog.close());
 albumsDialog.addEventListener('close', () => { albumsOwnerFilter = null; showAlbumsList(); albumsList.innerHTML = ''; });
+
+// "add post" inside an open album: posts normally, then files the result
+// straight into this album, so the user never has to hop over to the
+// save-to picker afterward.
+$('#albumUpload').addEventListener('click', () => {
+  if (!albumDetailState) return;
+  composeTargetAlbum = albumDetailState.album;
+  const note = $('#composeTargetNote');
+  note.hidden = false;
+  note.textContent = `adding to \u201c${albumDetailState.album.name}\u201d`;
+  composeDialog.showModal();
+});
 
 $('#newAlbumForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -1542,6 +1566,7 @@ async function loadMore(first = false) {
   const url = new URL('/api/photos', location.origin);
   if (cursor) url.searchParams.set('cursor', cursor);
   if (filter.month) url.searchParams.set('month', filter.month);
+  if (!filter.month) url.searchParams.set('seed', feedSeed);
 
   let data = null;
   let failure = null;
@@ -2462,15 +2487,20 @@ drop.addEventListener('drop', (e) => {
 composePostBtn.addEventListener('click', async () => {
   composePostBtn.disabled = true;
   const queued = uploadQueue;
+  const targetAlbumId = composeTargetAlbum?.id ?? null;
   uploadQueue = [];
   renderUploadQueue();
   for (const q of queued) {
-    await handleFile(q.file, q.caption);
+    await handleFile(q.file, q.caption, targetAlbumId);
     URL.revokeObjectURL(q.objectUrl);
   }
   composePostBtn.disabled = false;
   composeDialog.close();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (targetAlbumId && albumDetailState?.album.id === targetAlbumId) {
+    await loadAlbumDetailPage(true);
+  } else {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 });
 
 async function sha256Hex(bytes) {
@@ -2667,7 +2697,7 @@ async function uploadThumb(mediaId, blob) {
   }).catch(() => {}); // best-effort: a missing thumbnail falls back to the full image client-side
 }
 
-async function handleFile(file, rawCaption = '') {
+async function handleFile(file, rawCaption = '', targetAlbumId = null) {
   const bar = $('#uploadProgress');
   const stage = $('#uploadStage');
   const err = $('#uploadError');
@@ -2750,6 +2780,17 @@ async function handleFile(file, rawCaption = '') {
       // upload, and no thumbnail to send either (it's served from the
       // original post automatically).
       bar.value = 100;
+    }
+
+    if (targetAlbumId) {
+      stage.textContent = 'filing it into the album\u2026';
+      try {
+        await fetch(`/api/albums/${targetAlbumId}/posts`, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mediaIds: [mediaId] }),
+        });
+      } catch {
+        toast('posted, but couldn\u2019t add it to the album \u2014 try saving it there manually');
+      }
     }
 
     clearTransient();

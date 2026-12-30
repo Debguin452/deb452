@@ -478,7 +478,10 @@ search { display: block; margin: 1rem; }
 }
 #albumsBack { margin-inline-start: 3.6rem; margin-top: -2.8rem; }
 #albumsHead { text-align: center; padding: 0 3.5rem .75rem; }
-#albumsHead h2 { margin: 0; }
+#albumsHead h2 {
+  margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; overflow-wrap: anywhere;
+}
 #savedTabs {
   display: flex; gap: .4rem; overflow-x: auto; padding: .2rem 1rem 1rem; justify-content: center;
 }
@@ -514,8 +517,8 @@ search { display: block; margin: 1rem; }
 .albumCover .ico { width: 2rem; height: 2rem; opacity: .4; }
 .albumCard b { font-size: .9rem; width: 100%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .albumCard span { font-size: .78rem; opacity: .6; width: 100%; text-align: center; }
-#albumOwnerActions { display: flex; gap: .6rem; justify-content: center; padding: 0 1rem .8rem; }
-#albumOwnerActions button {
+#albumDetailActions, #albumOwnerActions { display: flex; gap: .6rem; justify-content: center; padding: 0 1rem .8rem; }
+#albumDetailActions button, #albumOwnerActions button {
   all: unset; display: inline-flex; align-items: center; gap: .35rem; cursor: pointer;
   font-size: .85rem; padding: .35rem .8rem; border-radius: 999px; background: var(--surface);
 }
