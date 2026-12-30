@@ -11,7 +11,7 @@ void main(){
  float d=1.-w.z*.1;
  gl_Position=vec4((w.x+W)*.75,(w.y-.02)*.75,-w.z*.3*d,d);}`;
 
-const FS = `precision mediump float;varying vec3 N,Q;uniform vec3 C;uniform float P,A;
+const FS = `precision mediump float;varying vec3 N,Q;uniform vec3 C;uniform float P,A,R;
 float spot(vec2 q){return 1.-smoothstep(.96,1.04,length(q));}
 void main(){
  vec3 n=normalize(N),c=C;
@@ -20,11 +20,12 @@ void main(){
   c=mix(c,vec3(.98,.96,.91),white);
   c=mix(c,vec3(.98,.55,.55),.5*spot((vec2(abs(Q.x)-.36,Q.y-.38))/vec2(.09,.05)));}
  if(A<1.){gl_FragColor=vec4(0,0,0,1)*A*n.z*n.z;return;}
- vec3 l=normalize(vec3(-.45,.65,.65));
- float d=dot(n,l)*.5+.5;
- float s=pow(max(dot(n,normalize(l+vec3(0,0,1))),0.),40.);
+ vec3 key=normalize(vec3(-.45,.65,.65)),fill=normalize(vec3(.6,.2,.45));
+ float dk=dot(n,key)*.5+.5,df=max(dot(n,fill),0.),ao=.68+.32*max(n.y,0.);
+ float gloss=mix(10.,70.,R),spec=mix(.05,.32,R);
+ float s=pow(max(dot(n,normalize(key+vec3(0,0,1))),0.),gloss);
  float rim=pow(1.-max(n.z,0.),3.);
- vec3 col=c*(.38+.72*d*d+.1*max(n.y,0.))+s*.22+rim*vec3(.2,.19,.22);
+ vec3 col=c*ao*(.4+.66*dk*dk)+c*df*.13+s*spec+rim*vec3(.22,.21,.27);
  gl_FragColor=vec4(col,1);}`;
 
 const NAVY = [.09, .11, .2], GOLD = [.87, .706, .322], ORANGE = [1, .54, .1], WHITE = [.99, .99, .97], BLACK = [.03, .03, .05];
@@ -101,7 +102,7 @@ function setup() {
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
   gl.useProgram(program);
-  for (const name of 'MOSHBCPAVW') loc[name] = gl.getUniformLocation(program, name);
+  for (const name of 'MOSHBCPAVWR') loc[name] = gl.getUniformLocation(program, name);
   for (const mesh of Object.values(meshes)) {
     mesh.vbo = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
@@ -119,7 +120,7 @@ function setup() {
 const ready = !!gl && setup();
 const UP = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 
-function part(mesh, color, at, size, { axes = UP, bend = 1, paint = 0, alpha = 1 } = {}) {
+function part(mesh, color, at, size, { axes = UP, bend = 1, paint = 0, alpha = 1, rough = .35 } = {}) {
   const m = meshes[mesh];
   gl.bindBuffer(gl.ARRAY_BUFFER, m.vbo);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.ibo);
@@ -132,30 +133,59 @@ function part(mesh, color, at, size, { axes = UP, bend = 1, paint = 0, alpha = 1
   gl.uniform1f(loc.B, bend);
   gl.uniform1f(loc.P, paint);
   gl.uniform1f(loc.A, alpha);
+  gl.uniform1f(loc.R, rough);
   gl.drawElements(gl.TRIANGLES, m.index.length, gl.UNSIGNED_SHORT, 0);
 }
 
 const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
-function limb(from, to, width, extra, side) {
-  const v = to.map((x, i) => x - from[i]), d = unit(v), up = d.map((x) => -x);
-  const turn = Math.max(0, Math.min(1, Math.max(d[2], d[1] + .6)));
-  const ref = [1 - turn, 0, turn * side + .001];
-  const along = ref[0] * up[0] + ref[2] * up[2];
-  const x = unit(ref.map((r, i) => r - up[i] * along));
-  part('ball', NAVY, from.map((f, i) => f + v[i] / 2), [.11, Math.hypot(...v) / 2 + extra, width], { axes: [x, up, cross(x, up)], bend: 0 });
+// A limb segment's cross-section is an ellipse (radius .11 on one axis, `width` on
+// the other), so its perpendicular frame must vary smoothly or the ellipse visibly
+// twists ("snaps") as the limb moves. The first segment picks a stable reference
+// axis from scratch (blending world x/z by how vertical the segment is); every
+// later segment inherits and re-projects the previous segment's axis instead of
+// recomputing one independently, so neighbouring segments never disagree on
+// orientation at the joint between them.
+function limb(from, to, width, extra, side, prevX) {
+  const v = to.map((x, i) => x - from[i]);
+  const up = unit(v.map((x) => -x));
+  let x;
+  if (prevX) {
+    const along = prevX[0] * up[0] + prevX[1] * up[1] + prevX[2] * up[2];
+    x = unit(prevX.map((p, i) => p - up[i] * along));
+  } else {
+    const turn = Math.max(0, Math.min(1, Math.max(-up[2], -up[1] + .6)));
+    const ref = [1 - turn, 0, turn * side + .001];
+    const along = ref[0] * up[0] + ref[2] * up[2];
+    x = unit(ref.map((r, i) => r - up[i] * along));
+  }
+  part('ball', NAVY, from.map((f, i) => f + v[i] / 2), [.11, Math.hypot(...v) / 2 + extra, width], { axes: [x, up, cross(x, up)], bend: 0, rough: .3 });
+  return x;
 }
 
-function wing(side, [angle, radius, height], lift) {
+const bezier = (a, b, c, t) => { const u = 1 - t; return a.map((_, i) => u * u * a[i] + 2 * u * t * b[i] + t * t * c[i]); };
+const FLIPPER_SEGMENTS = 6;
+
+// One continuously curving, continuously tapering flipper (wide at the shoulder,
+// flattening toward the tip) sampled along a smooth bezier through the shoulder,
+// an elbow control point and the hand, instead of two straight segments meeting
+// at a hard elbow kink. Segments overlap generously so there are no visible gaps
+// or seams between them, and the perpendicular frame is carried continuously down
+// the chain (see limb()) so there's no twist/orientation snap anywhere along it.
+function flipper(side, [angle, radius, height], lift) {
   const shoulder = [side * .59, .1 + lift, .08];
   const hand = [side * radius * Math.cos(angle), height + lift, radius * Math.sin(angle)];
   const bow = Math.max(0, Math.sin(angle));
-  const elbow = shoulder.map((x, i) => (x + hand[i]) / 2 + bow * [side * .14, -.04, .1][i]);
-  const reach = unit(hand.map((x, i) => x - elbow[i]));
-  limb(shoulder, elbow, .18, .17, side);
-  limb(elbow, hand, .19, .17, side);
-  limb(hand.map((x, i) => x - reach[i] * .2), hand.map((x, i) => x + reach[i] * .2), .22, .07, side);
+  const elbow = shoulder.map((x, i) => (x + hand[i]) / 2 + bow * [side * .5, -.08, .22][i]);
+  let prevX = null;
+  for (let i = 0; i < FLIPPER_SEGMENTS; i++) {
+    const t0 = i / FLIPPER_SEGMENTS, t1 = (i + 1) / FLIPPER_SEGMENTS;
+    const p0 = bezier(shoulder, elbow, hand, t0), p1 = bezier(shoulder, elbow, hand, t1);
+    const w0 = .19 - .1 * Math.pow(t0, 1.3), w1 = .19 - .1 * Math.pow(t1, 1.3);
+    const len = Math.hypot(...p1.map((x, k) => x - p0[k]));
+    prevX = limb(p0, p1, (w0 + w1) / 2, len * .55, side, prevX);
+  }
 }
 
 function render(pose, px) {
@@ -173,32 +203,32 @@ function render(pose, px) {
   gl.depthMask(false);
   part('ball', BLACK, [0, -1.1, 0], [.82, .06, .5], { bend: 0, alpha: .3 });
   gl.depthMask(true);
-  for (const s of [-1, 1]) part('ball', ORANGE, [s * (.3 + pose.sit * .08), -1 + pose.hop * .8 + Math.max(0, s * pose.step) * .11, .34 + pose.sit * .4], [.24, .11 + pose.sit * .03, .32], { bend: 0 });
+  for (const s of [-1, 1]) part('ball', ORANGE, [s * (.3 + pose.sit * .08), -1 + pose.hop * .8 + Math.max(0, s * pose.step) * .11, .34 + pose.sit * .4], [.24, .11 + pose.sit * .03, .32], { bend: 0, rough: .5 });
 
-  part('body', NAVY, [0, y(0), 0], [1, 1, 1], { paint: 1 });
-  part('scarf', GOLD, [0, y(.08), 0], [1, 1, 1]);
-  part('ball', GOLD, [.27, y(-.2), .65], [.11, .27, .06]);
+  part('body', NAVY, [0, y(0), 0], [1, 1, 1], { paint: 1, rough: .3 });
+  part('scarf', GOLD, [0, y(.08), 0], [1, 1, 1], { rough: .8 });
+  part('ball', GOLD, [.27, y(-.2), .65], [.11, .27, .06], { rough: .8 });
 
   const open = Math.max(.08, pose.blink);
   for (const s of [-1, 1]) {
-    part('ball', WHITE, [s * .21, y(.57), .5], [.14, .165 * open, .09]);
-    part('ball', BLACK, [s * .2 + pose.gazeX * .03, y(.57 - pose.gazeY * .03), .575], [.092, .112 * open, .05]);
-    part('ball', WHITE, [s * .2 + .03 + pose.gazeX * .03, y(.57 + .045 * open), .622], [.028, .028 * open, .012]);
-    part('ball', NAVY, [s * .21, y(.77 + pose.brow * .02), .49], [.11, .018, .04], { axes: [[1, s * pose.brow * .35, 0], [0, 1, 0], [0, 0, 1]] });
+    part('ball', WHITE, [s * .21, y(.57), .5], [.14, .165 * open, .09], { rough: .55 });
+    part('ball', BLACK, [s * .2 + pose.gazeX * .03, y(.57 - pose.gazeY * .03), .575], [.092, .112 * open, .05], { rough: .95 });
+    part('ball', WHITE, [s * .2 + .03 + pose.gazeX * .03, y(.57 + .045 * open), .622], [.028, .028 * open, .012], { rough: 1 });
+    part('ball', NAVY, [s * .21, y(.77 + pose.brow * .02), .49], [.11, .018, .04], { axes: [[1, s * pose.brow * .35, 0], [0, 1, 0], [0, 0, 1]], rough: .3 });
   }
-  part('ball', ORANGE, [0, y(.39), .59], [.17, .072, .18]);
-  part('ball', ORANGE, [0, y(.33 - pose.mouth * .05), .56], [.115, .048, .14]);
+  part('ball', ORANGE, [0, y(.39), .59], [.17, .072, .18], { rough: .5 });
+  part('ball', ORANGE, [0, y(.33 - pose.mouth * .05), .56], [.115, .048, .14], { rough: .5 });
 
   if (pose.photo > .01) {
     const k = pose.photo, py = y(-.6 + .22 * k);
-    part('box', WHITE, [0, py, .92], [.34 * k, .29 * k, .025], { bend: 0 });
-    part('box', [.42, .68, .88], [0, py + .035 * k, .95], [.28 * k, .2 * k, .008], { bend: 0 });
-    part('box', [.35, .65, .38], [0, py - .1 * k, .962], [.28 * k, .065 * k, .006], { bend: 0 });
-    part('ball', GOLD, [.12 * k, py + .12 * k, .97], [.06 * k, .06 * k, .012], { bend: 0 });
+    part('box', WHITE, [0, py, .92], [.34 * k, .29 * k, .025], { bend: 0, rough: .2 });
+    part('box', [.42, .68, .88], [0, py + .035 * k, .95], [.28 * k, .2 * k, .008], { bend: 0, rough: .15 });
+    part('box', [.35, .65, .38], [0, py - .1 * k, .962], [.28 * k, .065 * k, .006], { bend: 0, rough: .15 });
+    part('ball', GOLD, [.12 * k, py + .12 * k, .97], [.06 * k, .06 * k, .012], { bend: 0, rough: .85 });
   }
   for (const s of [-1, 1]) {
     const aim = s < 0 ? pose.left : pose.right;
-    wing(s, aim, lift - drop);
+    flipper(s, aim, lift - drop);
   }
 }
 
