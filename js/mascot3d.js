@@ -192,8 +192,12 @@ function part(mesh, color, at, size, { axes = UP, bend = 1, paint = 0, alpha = 1
 }
 
 function wing(side, [angle, radius, height], lift) {
-  const from = [side * .6, .1 + lift, .03];
-  const hand = [side * radius * Math.cos(angle), height + lift, radius * Math.sin(angle)];
+  const slot = side < 0 ? 0 : 1;
+  const key = [angle, radius, height].map((v) => v.toFixed(2)).join();
+  const draw = () => part(arms[slot], NAVY, [0, lift, 0], [1, 1, 1], { bend: 0, gloss: .28 });
+  if (arms[slot]?.key === key) return draw();
+  const from = [side * .6, .1, .03];
+  const hand = [side * radius * Math.cos(angle), height, radius * Math.sin(angle)];
   const bow = Math.max(0, Math.sin(angle));
   const bend = from.map((x, i) => (x + hand[i]) / 2 + [side * (.14 + .2 * bow), 0, .16 * bow][i]);
   const reach = unit(hand.map((x, i) => x - bend[i]));
@@ -210,13 +214,12 @@ function wing(side, [angle, radius, height], lift) {
     return c.map((value, i) => value + (x[i] * Math.cos(a) * .095 + z[i] * Math.sin(a) * (.21 - .06 * t)) * swell);
   };
   const mesh = shape(20, 24, at);
-  const slot = side < 0 ? 0 : 1;
-  arms[slot] = upload(Object.assign(arms[slot] || {}, mesh), gl.DYNAMIC_DRAW);
-  part(arms[slot], NAVY, [0, 0, 0], [1, 1, 1], { bend: 0, gloss: .28 });
+  arms[slot] = upload(Object.assign(arms[slot] || {}, mesh, { key }), gl.DYNAMIC_DRAW);
+  draw();
 }
 
 function render(pose, px) {
-  if (source.width !== px) source.width = source.height = px;
+  if (source.width < px) source.width = source.height = px;
   gl.viewport(0, 0, px, px);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -370,7 +373,7 @@ function draw(el, state, now) {
   const t = now / 1000, phase = t % 4.3;
   const blink = still.matches || phase > .24 ? 1 : 1 - Math.sin(Math.PI * phase / .24);
   const p = state.pose;
-  const px = Math.min(640, Math.round(el.offsetWidth * Math.min(2, devicePixelRatio)));
+  const px = Math.min(448, Math.round(el.offsetWidth * Math.min(1.75, devicePixelRatio)));
   render({
     ...p,
     left: [p.left0, p.left1, p.left2], right: [p.right0, p.right1, p.right2],
@@ -381,7 +384,7 @@ function draw(el, state, now) {
   }, px);
   if (state.canvas.width !== px) state.canvas.width = state.canvas.height = px;
   state.ctx.clearRect(0, 0, px, px);
-  state.ctx.drawImage(source, 0, 0);
+  state.ctx.drawImage(source, 0, source.height - px, px, px, 0, 0, px, px);
 }
 
 function frame(now) {
@@ -392,6 +395,8 @@ function frame(now) {
     if (!el.isConnected) { hosts.delete(el); continue; }
     if (!el.offsetWidth || el.checkVisibility?.({ visibilityProperty: true, checkVisibilityCSS: true }) === false) continue;
     visible = true;
+    const busy = state.drag || now < state.dizzy || now - state.poked < 1500 || now - pointer.at < 800 || Number(el.dataset.walk);
+    if (!busy && el.classList.contains('is3d') && now - state.last < 30) continue;
     draw(el, state, now);
     el.classList.add('is3d');
   }
@@ -433,7 +438,8 @@ export function attach(el) {
       if (!drag) return;
       const dx = e.clientX - drag.x;
       if (Math.abs(dx) > 6) drag.moved = true;
-      if (!drag.moved) return;
+      // the roaming Pip is carried around by roam.js instead of being spun
+      if (!drag.moved || el.classList.contains('roamPip')) return;
       const step = (e.clientX - drag.last) * .016;
       drag.last = e.clientX;
       drag.turned += Math.abs(step);
@@ -452,6 +458,18 @@ export function attach(el) {
   wake();
 }
 
+// a hard landing: he squashes, sees stars and reels for a moment
+export function hurt(el) {
+  const state = hosts.get(el);
+  if (!state) return;
+  state.dizzy = performance.now() + 2400;
+  if (!still.matches) {
+    state.canvas.style.transformOrigin = '50% 95%';
+    state.canvas.animate(['1 1', '1.35 .6', '.88 1.15', '1.08 .94', '1 1'].map((scale) => ({ scale })), { duration: 650, easing: 'ease-out' });
+  }
+  wake();
+}
+
 // a real leap: the whole penguin leaves the ground, lands and bounces
 export function jump(el) {
   const state = hosts.get(el);
@@ -462,6 +480,7 @@ export function jump(el) {
 }
 
 export function portrait(px, aims = {}) {
+  source.width = source.height = px;
   render({ yaw: 0, pitch: 0, roll: 0, gazeX: 0, gazeY: 0, brow: 0, mouth: 0, smile: 0, lid: 0, lift: 0, pupil: 1, wink: 0, sit: 0, photo: 0, spin: 0, walk: 0, step: 0, hop: 0, breathe: 0, blink: 1, left: REST, right: REST, ...aims }, px);
   return source.toDataURL('image/png');
 }

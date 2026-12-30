@@ -1,10 +1,11 @@
 // One Pip for the whole signed-in app: he walks, visits each Pip spot, climbs the + button and reacts to you.
-import { attach, jump } from './mascot3d.js';
+import { attach, jump, hurt } from './mascot3d.js';
 import { pip } from './mascot.js';
 
 const SIZE = 72;
 const SPOTS = '.mascot, .uploadPip, .profilePip, .notifyPip, .friendsPip';
 let el, x = 8, y = 0, size = SIZE, at = { x: 0, y: 0 }, dir = 1, target = 160, perch = null, field = null, rest = 0, last = 0, hop = null, room = null;
+let grab = null, fall = null, act = null, welcome = true, signedIn = false, checked = -1e4;
 
 const shown = (n) => n && n.getClientRects().length > 0 && !n.hidden;
 const plus = () => (room ? null : ['#mobileUpload', '#fab'].map((s) => document.querySelector(s)).find(shown));
@@ -26,7 +27,12 @@ function goal() {
   return { x: clampX(target), y: floor(), w: SIZE };
 }
 
-function next() {
+function next(now) {
+  if (Math.random() < .5) {
+    act = { mood: ['welcoming', 'excited', 'curious'][Math.floor(Math.random() * 3)], until: now + 2600 };
+    if (act.mood === 'excited') jump(el);
+    return;
+  }
   const places = [...spots(), plus()].filter((n) => n && n !== perch);
   perch = places.length && Math.random() < .65 ? places[Math.floor(Math.random() * places.length)] : null;
   target = box().left + Math.random() * (box().right - box().left - SIZE);
@@ -54,16 +60,56 @@ function step(now) {
   requestAnimationFrame(step);
   const dt = Math.min(.05, (now - last) / 1000);
   last = now;
-  const signedIn = !document.querySelector('#app').hidden;
-  document.body.classList.toggle('roaming', signedIn);
-  el.hidden = !signedIn || !enter();
-  if (el.hidden) return;
+  // the page is only searched a few times a second, not on every frame
+  if (now - checked > 200) {
+    checked = now;
+    signedIn = !document.querySelector('#app').hidden;
+    document.body.classList.toggle('roaming', signedIn);
+    welcome = signedIn && enter();
+    el.hidden = !welcome;
+  }
+  if (!welcome) return;
+  // measure before writing anything, so the browser lays out once per frame
+  const r = el.getBoundingClientRect();
+  const origin = { x: r.left - at.x, y: r.top - at.y };
+  const place = () => {
+    const nextX = x - origin.x, nextY = y - origin.y;
+    if (Math.abs(nextX - at.x) < .1 && Math.abs(nextY - at.y) < .1) return;
+    at = { x: nextX, y: nextY };
+    el.style.translate = `${nextX}px ${nextY}px`;
+  };
+  if (grab?.moved) {
+    el.dataset.pip = 'surprised';
+    el.dataset.walk = '0';
+    return place();
+  }
+  if (fall) {
+    fall.speed += 2200 * dt;
+    y += fall.speed * dt;
+    const ground = fall.spot ? fall.spot.getBoundingClientRect().top : floor();
+    if (y >= ground) {
+      y = ground;
+      if (ground - fall.from > 50) {
+        hurt(el);
+        el.classList.add('ouch');
+        setTimeout(() => el.classList.remove('ouch'), 1600);
+        act = { mood: 'sad', until: now + 2800 };
+      }
+      perch = fall.spot;
+      target = x;
+      rest = now + 9000;
+      fall = null;
+    }
+    el.dataset.walk = '0';
+    return place();
+  }
   if (perch && !shown(perch)) perch = null;
-  if (!perch && !field && !rest) perch = spots()[0] || null;
   const to = goal();
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  size += (to.w - size) * Math.min(1, dt * 6);
-  el.style.width = `${size}px`;
+  if (size !== to.w) {
+    size = Math.abs(to.w - size) < .5 ? to.w : size + (to.w - size) * Math.min(1, dt * 6);
+    el.style.width = `${size}px`;
+  }
   if (still) { x = to.x; y = to.y; hop = null; }
   else if (hop) {
     const k = Math.min(1, (now - hop.at) / 550);
@@ -80,18 +126,44 @@ function step(now) {
     if (moving) {
       dir = Math.sign(dx);
       x += dir * Math.min(Math.abs(dx), 85 * dt);
-    } else if (!rest) rest = now + 1800 + Math.random() * 1800;
-    else if (now > rest) { rest = 0; if (!field) next(); }
+    } else if (!rest) rest = now + 9000 + Math.random() * 8000;
+    else if (now > rest) { rest = 0; if (!field) next(now); }
     el.dataset.walk = moving ? String(dir) : '0';
   }
-  // take on the mood of the spot he is standing on, but never doze off
+  if (act && now > act.until) act = null;
   const mood = perch?.dataset.pip;
-  el.dataset.pip = mood && mood !== 'sleeping' ? mood : 'happy';
-  // inside a dialog "fixed" can be relative to the dialog, so measure where zero really is
-  const r = el.getBoundingClientRect();
-  const origin = { x: r.left - at.x, y: r.top - at.y };
-  at = { x: x - origin.x, y: y - origin.y };
-  el.style.translate = `${at.x}px ${at.y}px`;
+  el.dataset.pip = act?.mood || (mood && mood !== 'sleeping' ? mood : 'happy');
+  place();
+}
+
+// pick him up, carry him, let go: he drops, and a long drop hurts
+function carry() {
+  el.addEventListener('pointerdown', (e) => {
+    grab = { dx: e.clientX - x, dy: e.clientY - y, sx: e.clientX, sy: e.clientY, moved: false };
+    fall = hop = null;
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!grab) return;
+    grab.moved ||= Math.hypot(e.clientX - grab.sx, e.clientY - grab.sy) > 6;
+    if (!grab.moved) return;
+    x = clampX(e.clientX - grab.dx);
+    y = Math.max(0, Math.min(floor(), e.clientY - grab.dy));
+  });
+  const release = () => {
+    if (grab?.moved) {
+      // let go just above one of his places and he lands on it
+      const spot = spots().find((n) => {
+        const b = n.getBoundingClientRect();
+        return Math.abs(b.left + b.width / 2 - x - size / 2) < b.width / 2 && b.top >= y - 10;
+      }) || null;
+      perch = null;
+      act = null;
+      fall = { speed: 0, from: y, spot };
+    }
+    grab = null;
+  };
+  el.addEventListener('pointerup', release);
+  el.addEventListener('pointercancel', release);
 }
 
 export function start() {
@@ -103,6 +175,7 @@ export function start() {
   document.body.append(el);
   y = innerHeight - 2 * SIZE;
   attach(el);
+  carry();
   const typing = (n) => n.matches?.('input:not([type=checkbox]):not([type=file]), textarea') && !n.closest('dialog');
   addEventListener('focusin', (e) => { if (typing(e.target)) field = e.target; });
   addEventListener('focusout', () => { field = null; });
