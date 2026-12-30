@@ -1,6 +1,6 @@
 const BUILD = '__BUILD__';
 const SHELL_CACHE = `ourphoto-shell-${BUILD}`;
-const ICON_CACHE = 'ourphoto-icons-v1';
+const ICON_CACHE = 'ourphoto-icons-v2';
 const SHELL = ['/', '/style.css', '/app.js', '/manifest.json'];
 const ICON = '/icons/icon-192.png';
 const BADGE = '/icons/badge-96.png';
