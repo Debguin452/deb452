@@ -2976,3 +2976,25 @@ $('#mobileBar').addEventListener('click', (e) => {
   if (!button || button.id === 'mobileUpload') return;
   for (const other of $('#mobileBar').querySelectorAll('button')) other.classList.toggle('picked', other === button);
 });
+
+const dockable = [$('#profileDialog'), $('#albumsDialog')];
+const bar = $('#mobileBar');
+const dockWatch = new MutationObserver((changes) => {
+  const opened = changes.map((c) => c.target).find((d) => d.open);
+  const host = opened || dockable.find((d) => d.open) || document.body;
+  if (bar.parentElement !== host) host.append(bar);
+  if (host === document.body) for (const b of bar.querySelectorAll('button')) b.classList.remove('picked');
+});
+for (const d of dockable) dockWatch.observe(d, { attributeFilter: ['open'] });
+bar.addEventListener('click', (e) => {
+  const button = e.target.closest('button');
+  if (!button || button.id === 'mobileUpload' || button.id === 'mobileInvite') return;
+  for (const d of dockable) if (d.open) d.close();
+}, true);
+
+$('#monthPickerLabel').addEventListener('click', (e) => {
+  const input = $('#monthPicker');
+  if (!input.showPicker) return;
+  e.preventDefault();
+  try { input.showPicker(); } catch { input.focus(); }
+});

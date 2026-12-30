@@ -902,3 +902,18 @@ dialog[id] > button[aria-label="close"], #albumsDialog > #albumsBack { box-sizin
 }
 .awake[data-pip="sleeping"]::after { content: none; }
 #toast { width: max-content; }
+@font-face { font-family: Luxena; src: url("/fonts/luxena.woff2") format("woff2"), url("/fonts/luxena.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "Cormorant Garamond"; src: url("/fonts/cormorant-garamond.woff2") format("woff2"); font-weight: 400 800; font-display: swap; }
+:root { --display: Luxena, "Cormorant Garamond", var(--serif); }
+h1, h2, h3, .postHead .who { font-family: var(--display); letter-spacing: .01em; }
+header > h1 { margin-inline-end: auto; }
+#storageMeter { order: -1; max-width: none; }
+#storageText { text-align: start; }
+#monthPickerLabel { position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-inline-start: auto; border-radius: 50%; cursor: pointer; }
+#monthPickerLabel .ico { width: 1.6rem; height: 1.6rem; }
+#monthPicker { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; padding: 0; min-width: 0; }
+#monthPickerLabel:focus-within { outline: 2px solid var(--accent); }
+@media (max-width: 640px) {
+  #profileDialog, #albumsDialog { padding-bottom: calc(var(--mobile-bar-h) + 1.5rem); }
+  #mobileBar:has(.picked) button[aria-current="page"]:not(.picked) { opacity: .75; color: inherit; }
+}
