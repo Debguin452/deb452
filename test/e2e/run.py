@@ -7,6 +7,7 @@ PORT = 8791
 BASE = f'http://127.0.0.1:{PORT}'
 srv = subprocess.Popen(['node', '--experimental-sqlite', 'test/e2e-server.mjs'], cwd=ROOT, env={**os.environ, 'PORT': str(PORT)}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 time.sleep(2.0)
+INVITE = subprocess.check_output(['node', '-e', "import('./functions/api/_lib/auth.js').then(async m => process.stdout.write(await m.inviteToken({SESSION_SECRET: 'e2e-secret-e2e-secret', INVITE_CODE: 'let-me-in'})))"], cwd=ROOT).decode()
 results = []
 def check(name, ok, detail=''):
     results.append((name, bool(ok), detail)); print(('PASS ' if ok else 'FAIL ') + name + (f'  [{detail}]' if detail and not ok else ''), flush=True)
@@ -17,7 +18,7 @@ try:
         ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, has_touch=True, is_mobile=True, service_workers='block', bypass_csp=True)
         errors = []
         for u in ['deb', 'mira']:
-            r = ctx.request.post(f'{BASE}/api/auth/register', data={'username': u, 'password': 'password123', 'invite': 'let-me-in'}, headers={'origin': BASE})
+            r = ctx.request.post(f'{BASE}/api/auth/register', data={'username': u, 'password': 'password123', 'invite': INVITE}, headers={'origin': BASE})
             check(f'register {u}', r.ok, r.text()[:120])
         # last registration (mira) set the cookie; log back in as deb
         r = ctx.request.post(f'{BASE}/api/auth/login', data={'username': 'deb', 'password': 'password123'}, headers={'origin': BASE})
@@ -31,6 +32,7 @@ try:
         page.click('#mobileUpload') if page.is_visible('#mobileUpload') else page.click('#fab')
         page.wait_for_selector('#composeDialog[open]')
         page.set_input_files('#file', ['' + ASSETS + '/photo0.jpg', '' + ASSETS + '/video1.webm', '' + ASSETS + '/video2.webm', '' + ASSETS + '/photo1.jpg'])
+        page.click('#composePost')
         page.wait_for_function("document.querySelectorAll('.post').length >= 4", timeout=60000)
         page.wait_for_timeout(500)
         check('four uploads landed in the feed', page.locator('.post').count() == 4, str(page.locator('.post').count()))
@@ -104,6 +106,50 @@ try:
 
         friends_loaded_before = True
         page.evaluate("1")
+        work = b.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True, service_workers='block', bypass_csp=True)
+        w = work.new_page(); native = []
+        w.on('pageerror', lambda e: errors.append(str(e)))
+        w.on('dialog', lambda d: (native.append(d.type), d.dismiss()))
+        work.request.post(f'{BASE}/api/auth/login', data={'username': 'deb', 'password': 'password123'}, headers={'origin': BASE})
+        def fresh():
+            w.goto(BASE); w.wait_for_selector('.post', timeout=15000); w.wait_for_timeout(600)
+        def step(name, fn):
+            try:
+                fresh(); check(name, fn())
+            except Exception as e:
+                check(name, False, str(e).split('\n')[0])
+        def love():
+            w.locator('.loveBtn').first.click(); w.wait_for_timeout(900); fresh()
+            return w.locator('.loveBtn').first.get_attribute('aria-pressed') == 'true'
+        def comment():
+            w.locator('.commentToggle').first.click()
+            form = w.locator('.commentForm').first; form.locator('input').fill('hello there'); form.locator('input').press('Enter')
+            w.wait_for_timeout(900); fresh(); w.locator('.commentToggle').first.click(); w.wait_for_timeout(700)
+            return 'hello there' in w.locator('.commentList').first.inner_text()
+        def calendar():
+            w.evaluate("() => { const m = document.querySelector('#monthPicker'); m.value = '2001-01'; m.dispatchEvent(new Event('change', {bubbles: true})) }")
+            w.wait_for_timeout(1200); return w.locator('.post').count() == 0
+        def storage():
+            return w.locator('#storageMeter').is_visible() and 'free' in w.inner_text('#storageText')
+        def album():
+            w.click('#mobileAlbums'); w.fill('#newAlbumName', 'Trip'); w.press('#newAlbumName', 'Enter'); w.wait_for_timeout(1200)
+            return 'Trip' in w.inner_text('#albumsDialog')
+        def archive():
+            before = w.locator('.post').count()
+            w.locator('.menuToggle').first.click(); w.locator('.menuArchive').first.click(); w.wait_for_timeout(1200)
+            if w.locator('#confirmDialog[open]').count(): w.click('#confirmOk'); w.wait_for_timeout(1200)
+            fresh(); return w.locator('.post').count() == before - 1
+        def bulk_delete():
+            before = w.locator('.post').count()
+            w.click('#mobileProfile'); w.wait_for_selector('.profileThumb'); w.click('#profileSelectBtn')
+            w.locator('.profileThumb').first.click(); w.click('#selectDelete'); w.click('#confirmOk'); w.wait_for_timeout(1500)
+            fresh(); return w.locator('.post').count() == before - 1
+        for name, fn in [('love persists', love), ('comment persists', comment), ('calendar filters to an empty month', calendar),
+                         ('storage meter shows free space', storage), ('album can be created', album), ('archive removes from feed', archive),
+                         ('bulk delete uses the app dialog', bulk_delete)]:
+            step(name, fn)
+        check('no browser-native dialogs', not native, str(native))
+
         ctx2 = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='block', bypass_csp=True)
         page2 = ctx2.new_page()
         ctx2.request.post(f'{BASE}/api/auth/login', data={'username': 'deb', 'password': 'password123'}, headers={'origin': BASE})

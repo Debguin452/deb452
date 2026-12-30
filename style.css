@@ -922,3 +922,29 @@ code, kbd, pre, small, b, strong, em, i, meter { font-family: var(--serif); }
   #mobileBar:has(#mobileFriends[hidden]) #mobileUpload { position: static; width: 3.2rem; height: 3.2rem; }
   #mobileBar #mobileUpload { color: var(--on-accent); }
 }
+
+:root { --gutter: 1rem; --s1: .5rem; --s2: .75rem; --s3: 1rem; --s4: 1.5rem; }
+#feedToolbar { gap: var(--s3); margin: 0; padding: var(--s2) var(--gutter) 0; align-items: center; }
+.post { margin: 0 0 var(--s4); }
+.postHead { padding: var(--s2) var(--gutter); gap: var(--s2); margin: 0; }
+.post .mediaFrame { margin: 0 var(--s1); }
+.post .actions { padding: var(--s1) calc(var(--gutter) - .6rem) 0; gap: var(--s1); margin: 0; }
+.post .caption, .post .albumChips, .post .meta, .post .fileSize, .post .comments, .post .commentList, .post .commentForm { margin-inline: 0; padding-inline: var(--gutter); }
+.post .caption, .post .meta, .post .fileSize { margin-block: var(--s1) 0; }
+.post .commentForm { margin-block: var(--s2) 0; gap: var(--s1); }
+#profileDialog > .profilePip { width: 4.5rem; margin: 0 auto; }
+#profileTabs { flex-wrap: nowrap; gap: .35rem; margin: var(--s2) 0; padding-inline: var(--s2); }
+#profileTabs button { min-width: 44px; padding-inline: .7rem; font-size: .9rem; white-space: nowrap; }
+@media (max-width: 480px) { #profileTabs button .ico:not(:only-child) { display: none; } }
+#profileDialog .profileHead { gap: var(--s1); margin-block: 0; }
+#albumsHead { margin: 0; padding-block: 0 var(--s3); }
+#newAlbumForm { margin: 0; padding-inline: var(--gutter); gap: var(--s1); }
+#friendsSection, .friendsSection { padding-inline: var(--gutter); }
+#composeDialog .mascot, #composeDialog .uploadPip { width: 4.5rem; margin: 0 auto var(--s1); }
+.feedState { padding-block: var(--s4); gap: var(--s2); }
+#storageBar { height: .5rem; }
+.post { margin-bottom: var(--s1); padding-bottom: 0; }
+.post .comments .commentList, .post .comments .commentForm { padding-inline: 0; }
+#friendsSection, .friendsSection { padding-inline: 0; }
+#profileTabs button:last-child { justify-content: center; }
+#feedToolbar { box-sizing: border-box; width: 100%; max-width: 480px; margin-inline: auto; }

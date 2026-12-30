@@ -1,35 +1,52 @@
-const VS = `attribute vec3 p,n;uniform mat3 M;uniform vec3 O,S,H;uniform float B,V,W;varying vec3 N,Q;
+const VS = `attribute vec3 p,n;uniform mat3 M;uniform vec3 O,S,H;uniform float B,V,W;varying vec3 N,Q;varying float Y;
 mat3 rx(float a){return mat3(1,0,0,0,cos(a),sin(a),0,-sin(a),cos(a));}
 mat3 ry(float a){return mat3(cos(a),0,-sin(a),0,1,0,sin(a),0,cos(a));}
 mat3 rz(float a){return mat3(cos(a),sin(a),0,-sin(a),cos(a),0,0,0,1);}
 void main(){
- vec3 w=M*p+O;Q=M*p;
- float k=B*smoothstep(-.15,.4,w.y);
+ vec3 w=M*p+O;Q=M*p;Y=w.y;
+ float k=B*smoothstep(-.15,.45,w.y);
  mat3 h=ry(H.x*k)*rx(H.y*k)*rz(H.z*k),view=rx(.1)*ry(V);
  vec3 c=vec3(0,.1,0);w=view*(h*(w-c)+c);
  N=view*h*(M*(n/S));
  float d=1.-w.z*.1;
  gl_Position=vec4((w.x+W)*.75,(w.y-.02)*.75,-w.z*.3*d,d);}`;
 
-const FS = `precision mediump float;varying vec3 N,Q;uniform vec3 C;uniform float P,A,R;
-float spot(vec2 q){return 1.-smoothstep(.96,1.04,length(q));}
+const FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec3 N,Q;varying float Y;uniform vec3 C;uniform float P,A,G,K;
+float spot(vec2 q){return 1.-smoothstep(.975,1.025,length(q));}
 void main(){
  vec3 n=normalize(N),c=C;
- if(P>.5&&Q.z>0.){
-  float white=max(spot((Q.xy-vec2(0,-.43))/vec2(.56,.55)),spot((vec2(abs(Q.x)-.2,Q.y-.52))/vec2(.3,.32)));
-  c=mix(c,vec3(.98,.96,.91),white);
-  c=mix(c,vec3(.98,.55,.55),.5*spot((vec2(abs(Q.x)-.36,Q.y-.38))/vec2(.09,.05)));}
- if(A<1.){gl_FragColor=vec4(0,0,0,1)*A*n.z*n.z;return;}
- vec3 key=normalize(vec3(-.45,.65,.65)),fill=normalize(vec3(.6,.2,.45));
- float dk=dot(n,key)*.5+.5,df=max(dot(n,fill),0.),ao=.68+.32*max(n.y,0.);
- float gloss=mix(10.,70.,R),spec=mix(.05,.32,R);
- float s=pow(max(dot(n,normalize(key+vec3(0,0,1))),0.),gloss);
- float rim=pow(1.-max(n.z,0.),3.);
- vec3 col=c*ao*(.4+.66*dk*dk)+c*df*.13+s*spec+rim*vec3(.22,.21,.27);
- gl_FragColor=vec4(col,1);}`;
+ if(P>.5){
+  float x=abs(Q.x),front=smoothstep(.02,.14,Q.z);
+  float white=max(spot((vec2(x-.21,Q.y-.56))/vec2(.3,.32)),spot(vec2(Q.x,Q.y-.34)/vec2(.45,.25)));
+  white=max(white,spot(vec2(Q.x,Q.y+.46)/vec2(.6,.6)))*front;
+  c=mix(c,vec3(1.,.955,.9)-.025*smoothstep(0.,-1.,Q.y),white);
+  c=mix(c,vec3(1.,.6,.58),.55*spot(vec2(x-.37,Q.y-.36)/vec2(.085,.05))*front);}
+ if(A<1.){gl_FragColor=vec4(0,0,0,1)*A*pow(abs(n.z),4.);return;}
+ vec3 base=pow(c,vec3(2.2)),view=vec3(0,0,1);
+ vec3 key=normalize(vec3(-.5,.7,.6)),fill=normalize(vec3(.8,.1,.55));
+ float wrap=max((dot(n,key)+.35)/1.35,0.);
+ float ao=mix(.62,1.,smoothstep(-1.12,-.5,Y));
+ vec3 light=vec3(1.02,.98,.93)*wrap*.82+vec3(.3,.34,.45)*max(dot(n,fill),0.)*.55+mix(vec3(.2,.16,.13),vec3(.36,.38,.44),n.y*.5+.5);
+ vec3 r=reflect(-view,n);
+ vec3 env=mix(vec3(.12,.09,.06),vec3(.75,.8,.9),smoothstep(-.35,.8,r.y))+vec3(1.)*pow(max(dot(r,key),0.),12.);
+ float fresnel=pow(1.-max(n.z,0.),3.);
+ vec3 col=base*light*ao*(1.-K*.65);
+ col+=mix(vec3(1.),base,K)*env*(G*(.04+.2*fresnel)+K*.6)*ao;
+ col+=pow(max(dot(n,normalize(key+view)),0.),mix(12.,90.,G))*G*.3;
+ col+=vec3(.26,.3,.42)*fresnel*max(dot(n,normalize(vec3(.6,.5,-.3)))+.4,0.)*.35;
+ gl_FragColor=vec4(pow(col/(1.+col*.12)*1.08,vec3(1./2.2)),1);}`;
 
-const NAVY = [.09, .11, .2], GOLD = [.87, .706, .322], ORANGE = [1, .54, .1], WHITE = [.99, .99, .97], BLACK = [.03, .03, .05];
-const PROFILE = [[0, -.98], [0, -.98], [.5, -.93], [.73, -.66], [.77, -.3], [.67, .08], [.61, .42], [.57, .72], [.43, .97], [.23, 1.09], [0, 1.12], [0, 1.12]];
+const NAVY = [.13, .15, .23], GOLD = [.9, .72, .3], ORANGE = [1, .56, .08], WHITE = [1, .98, .95], BLACK = [.03, .03, .06], BLUE = [.16, .42, .72];
+const PROFILE = [[0, -1], [0, -1], [.5, -.95], [.77, -.72], [.83, -.38], [.76, -.02], [.65, .25], [.63, .5], [.59, .78], [.45, 1], [.24, 1.11], [0, 1.14], [0, 1.14]];
+const TAU = Math.PI * 2;
+
+const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 function surface(cols, rows, at) {
   const data = [], index = [];
@@ -40,6 +57,18 @@ function surface(cols, rows, at) {
   }
   return { data, index };
 }
+
+const shape = (cols, rows, f) => surface(cols, rows, (u, v) => {
+  const e = .002, w = Math.max(e, Math.min(1 - e, v));
+  const du = f(u + e, w).map((x, i) => x - f(u - e, w)[i]);
+  const dv = f(u, w + e).map((x, i) => x - f(u, w - e)[i]);
+  return [...f(u, v), ...unit(cross(du, dv))];
+});
+
+const round = (u, v) => {
+  const a = u * TAU, b = (v - .5) * Math.PI;
+  return [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)];
+};
 
 const spline = (t) => {
   const last = PROFILE.length - 3;
@@ -68,26 +97,43 @@ const box = () => {
 
 const meshes = {
   box: box(),
-  body: surface(64, 72, (u, v) => {
-    const a = u * Math.PI * 2, [r, y] = spline(v);
+  peak: { data: [-1, -1, 0, 0, 0, 1, 1, -1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1], index: [0, 1, 2] },
+  body: surface(72, 80, (u, v) => {
+    const a = u * TAU, [r, y] = spline(v);
     const [r0, y0] = spline(Math.max(0, v - .005)), [r1, y1] = spline(Math.min(1, v + .005));
     const len = Math.hypot(r1 - r0, y1 - y0), nr = (y1 - y0) / len, ny = (r0 - r1) / len;
     return [Math.sin(a) * r, y, Math.cos(a) * r * .9, Math.sin(a) * nr, ny, Math.cos(a) * nr / .9];
   }),
-  ball: surface(32, 20, (u, v) => {
-    const a = u * Math.PI * 2, b = (v - .5) * Math.PI;
-    const p = [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)];
-    return [...p, ...p];
+  ball: surface(32, 22, (u, v) => [...round(u, v), ...round(u, v)]),
+  beak: shape(36, 24, (u, v) => {
+    const [x, y, z] = round(u, v), tip = Math.max(0, z);
+    const taper = 1 - .72 * tip ** 1.6;
+    return [x * taper, (y > 0 ? y * (1 - .3 * tip) : y * .55) * (1 - .45 * tip) - .26 * tip ** 3, z + .12 * tip ** 4];
   }),
-  scarf: surface(64, 14, (u, v) => {
-    const a = u * Math.PI * 2, b = v * Math.PI * 2, r = .665 + Math.cos(b) * .085;
-    return [Math.sin(a) * r, Math.sin(b) * .085, Math.cos(a) * r * .9, Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)];
+  foot: shape(60, 20, (u, v) => {
+    const [x, y, z] = round(u, v), toe = Math.max(0, z);
+    return [x * (1 + .25 * toe), y * (1 - .45 * toe), z * (1 + .22 * toe * Math.cos(Math.atan2(x, z) * 7))];
+  }),
+  smile: shape(24, 8, (u, v) => {
+    const a = (u - .5) * 2.4, r = .1 + Math.cos(v * TAU) * .022 * Math.sin(Math.PI * (.05 + .9 * u));
+    return [Math.sin(a) * r, Math.cos(a) * r - .07, Math.sin(v * TAU) * .02];
   }),
 };
 
 const source = document.createElement('canvas');
 const gl = source.getContext('webgl', { antialias: true, powerPreference: 'low-power' });
 const loc = {};
+const arms = [];
+
+function upload(mesh, usage = gl.STATIC_DRAW) {
+  mesh.vbo ||= gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mesh.data), usage);
+  mesh.ibo ||= gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ibo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(mesh.index), usage);
+  return mesh;
+}
 
 function setup() {
   const program = gl.createProgram();
@@ -102,15 +148,8 @@ function setup() {
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
   gl.useProgram(program);
-  for (const name of 'MOSHBCPAVWR') loc[name] = gl.getUniformLocation(program, name);
-  for (const mesh of Object.values(meshes)) {
-    mesh.vbo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mesh.data), gl.STATIC_DRAW);
-    mesh.ibo = gl.createBuffer();
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ibo);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(mesh.index), gl.STATIC_DRAW);
-  }
+  for (const name of 'MOSHBCPAVWGK') loc[name] = gl.getUniformLocation(program, name);
+  Object.values(meshes).forEach((mesh) => upload(mesh));
   gl.enableVertexAttribArray(0);
   gl.enableVertexAttribArray(1);
   gl.enable(gl.DEPTH_TEST);
@@ -119,9 +158,10 @@ function setup() {
 
 const ready = !!gl && setup();
 const UP = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+const tilt = (a) => [[Math.cos(a), Math.sin(a), 0], [-Math.sin(a), Math.cos(a), 0], [0, 0, 1]];
 
-function part(mesh, color, at, size, { axes = UP, bend = 1, paint = 0, alpha = 1, rough = .35 } = {}) {
-  const m = meshes[mesh];
+function part(mesh, color, at, size, { axes = UP, bend = 1, paint = 0, alpha = 1, gloss = .3, metal = 0 } = {}) {
+  const m = typeof mesh === 'string' ? meshes[mesh] : mesh;
   gl.bindBuffer(gl.ARRAY_BUFFER, m.vbo);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.ibo);
   gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
@@ -133,59 +173,33 @@ function part(mesh, color, at, size, { axes = UP, bend = 1, paint = 0, alpha = 1
   gl.uniform1f(loc.B, bend);
   gl.uniform1f(loc.P, paint);
   gl.uniform1f(loc.A, alpha);
-  gl.uniform1f(loc.R, rough);
+  gl.uniform1f(loc.G, gloss);
+  gl.uniform1f(loc.K, metal);
   gl.drawElements(gl.TRIANGLES, m.index.length, gl.UNSIGNED_SHORT, 0);
 }
 
-const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-
-// A limb segment's cross-section is an ellipse (radius .11 on one axis, `width` on
-// the other), so its perpendicular frame must vary smoothly or the ellipse visibly
-// twists ("snaps") as the limb moves. The first segment picks a stable reference
-// axis from scratch (blending world x/z by how vertical the segment is); every
-// later segment inherits and re-projects the previous segment's axis instead of
-// recomputing one independently, so neighbouring segments never disagree on
-// orientation at the joint between them.
-function limb(from, to, width, extra, side, prevX) {
-  const v = to.map((x, i) => x - from[i]);
-  const up = unit(v.map((x) => -x));
-  let x;
-  if (prevX) {
-    const along = prevX[0] * up[0] + prevX[1] * up[1] + prevX[2] * up[2];
-    x = unit(prevX.map((p, i) => p - up[i] * along));
-  } else {
-    const turn = Math.max(0, Math.min(1, Math.max(-up[2], -up[1] + .6)));
-    const ref = [1 - turn, 0, turn * side + .001];
-    const along = ref[0] * up[0] + ref[2] * up[2];
-    x = unit(ref.map((r, i) => r - up[i] * along));
-  }
-  part('ball', NAVY, from.map((f, i) => f + v[i] / 2), [.11, Math.hypot(...v) / 2 + extra, width], { axes: [x, up, cross(x, up)], bend: 0, rough: .3 });
-  return x;
-}
-
-const bezier = (a, b, c, t) => { const u = 1 - t; return a.map((_, i) => u * u * a[i] + 2 * u * t * b[i] + t * t * c[i]); };
-const FLIPPER_SEGMENTS = 6;
-
-// One continuously curving, continuously tapering flipper (wide at the shoulder,
-// flattening toward the tip) sampled along a smooth bezier through the shoulder,
-// an elbow control point and the hand, instead of two straight segments meeting
-// at a hard elbow kink. Segments overlap generously so there are no visible gaps
-// or seams between them, and the perpendicular frame is carried continuously down
-// the chain (see limb()) so there's no twist/orientation snap anywhere along it.
-function flipper(side, [angle, radius, height], lift) {
-  const shoulder = [side * .59, .1 + lift, .08];
+function wing(side, [angle, radius, height], lift) {
+  const from = [side * .6, .1 + lift, .03];
   const hand = [side * radius * Math.cos(angle), height + lift, radius * Math.sin(angle)];
   const bow = Math.max(0, Math.sin(angle));
-  const elbow = shoulder.map((x, i) => (x + hand[i]) / 2 + bow * [side * .5, -.08, .22][i]);
-  let prevX = null;
-  for (let i = 0; i < FLIPPER_SEGMENTS; i++) {
-    const t0 = i / FLIPPER_SEGMENTS, t1 = (i + 1) / FLIPPER_SEGMENTS;
-    const p0 = bezier(shoulder, elbow, hand, t0), p1 = bezier(shoulder, elbow, hand, t1);
-    const w0 = .19 - .1 * Math.pow(t0, 1.3), w1 = .19 - .1 * Math.pow(t1, 1.3);
-    const len = Math.hypot(...p1.map((x, k) => x - p0[k]));
-    prevX = limb(p0, p1, (w0 + w1) / 2, len * .55, side, prevX);
-  }
+  const bend = from.map((x, i) => (x + hand[i]) / 2 + [side * (.14 + .2 * bow), 0, .16 * bow][i]);
+  const reach = unit(hand.map((x, i) => x - bend[i]));
+  const to = hand.map((x, i) => x + reach[i] * .17);
+  const turn = Math.max(0, Math.min(1, Math.max(reach[2], reach[1] + .6)));
+  const ref = [1 - turn, 0, turn * side + .001];
+  const at = (u, v) => {
+    const t = Math.max(0, Math.min(1, v)), a = u * TAU;
+    const c = from.map((x, i) => (1 - t) * (1 - t) * x + 2 * t * (1 - t) * bend[i] + t * t * to[i]);
+    const along = unit(from.map((x, i) => (1 - t) * (bend[i] - x) + t * (to[i] - bend[i])));
+    const dot = ref.reduce((sum, r, i) => sum + r * along[i], 0);
+    const x = unit(ref.map((r, i) => r - along[i] * dot)), z = cross(along, x);
+    const swell = Math.sqrt(Math.max(0, 1 - Math.abs(2 * t - 1) ** 2.6));
+    return c.map((value, i) => value + (x[i] * Math.cos(a) * .095 + z[i] * Math.sin(a) * (.21 - .06 * t)) * swell);
+  };
+  const mesh = shape(20, 24, at);
+  const slot = side < 0 ? 0 : 1;
+  arms[slot] = upload(Object.assign(arms[slot] || {}, mesh), gl.DYNAMIC_DRAW);
+  part(arms[slot], NAVY, [0, 0, 0], [1, 1, 1], { bend: 0, gloss: .28 });
 }
 
 function render(pose, px) {
@@ -201,43 +215,56 @@ function render(pose, px) {
   const y = (v) => v + lift - drop;
 
   gl.depthMask(false);
-  part('ball', BLACK, [0, -1.1, 0], [.82, .06, .5], { bend: 0, alpha: .3 });
+  part('ball', BLACK, [0, -1.11, .05], [.86, .07, .55], { bend: 0, alpha: .34 });
+  for (const s of [-1, 1]) part('ball', BLACK, [s * .32, -1.085, .36], [.3, .045, .34], { bend: 0, alpha: .3 });
   gl.depthMask(true);
-  for (const s of [-1, 1]) part('ball', ORANGE, [s * (.3 + pose.sit * .08), -1 + pose.hop * .8 + Math.max(0, s * pose.step) * .11, .34 + pose.sit * .4], [.24, .11 + pose.sit * .03, .32], { bend: 0, rough: .5 });
+  for (const s of [-1, 1]) part('foot', ORANGE, [s * (.32 + pose.sit * .1), -1 + pose.hop * .8 + Math.max(0, s * pose.step) * .11, .33 + pose.sit * .4], [.21, .11 + pose.sit * .03, .29], { bend: 0, gloss: .4, axes: tilt(-s * .08) });
 
-  part('body', NAVY, [0, y(0), 0], [1, 1, 1], { paint: 1, rough: .3 });
-  part('scarf', GOLD, [0, y(.08), 0], [1, 1, 1], { rough: .8 });
-  part('ball', GOLD, [.27, y(-.2), .65], [.11, .27, .06], { rough: .8 });
+  part('body', NAVY, [0, y(0), 0], [1, 1, 1], { paint: 1, gloss: .22 });
 
-  const open = Math.max(.08, pose.blink);
   for (const s of [-1, 1]) {
-    part('ball', WHITE, [s * .21, y(.57), .5], [.14, .165 * open, .09], { rough: .55 });
-    part('ball', BLACK, [s * .2 + pose.gazeX * .03, y(.57 - pose.gazeY * .03), .575], [.092, .112 * open, .05], { rough: .95 });
-    part('ball', WHITE, [s * .2 + .03 + pose.gazeX * .03, y(.57 + .045 * open), .622], [.028, .028 * open, .012], { rough: 1 });
-    part('ball', NAVY, [s * .21, y(.77 + pose.brow * .02), .49], [.11, .018, .04], { axes: [[1, s * pose.brow * .35, 0], [0, 1, 0], [0, 0, 1]], rough: .3 });
+    const shut = s > 0 ? pose.wink : 0;
+    const open = Math.max(0, pose.blink * (1 - pose.smile) * (1 - shut) * (1 - pose.lid * .55));
+    if (open < .22) part('smile', BLACK, [s * .215, y(pose.smile > .5 || shut > .5 ? .565 : .5), .587], [1, pose.smile > .5 || shut > .5 ? 1 : -.7, 1], { gloss: .2 });
+    else {
+      const x = s * .215 + pose.gazeX * .03, at = .565 - pose.gazeY * .028 - pose.lid * .035, iris = pose.pupil;
+      part('ball', WHITE, [s * .22, y(.565 - pose.lid * .035), .485], [.135, .165 * open, .085], { gloss: .6 });
+      part('ball', BLUE, [x, y(at), .545], [.096 * iris, .118 * open * iris, .045], { gloss: .9 });
+      part('ball', BLACK, [x, y(at), .578], [.062 * iris, .08 * open * iris, .022], { gloss: 1 });
+      part('ball', WHITE, [x + .033, y(at + .045 * open), .6], [.03, .034 * open, .01], { gloss: 1 });
+      part('ball', WHITE, [x - .03, y(at - .04 * open), .6], [.013, .015 * open, .006], { gloss: 1 });
+    }
+    part('smile', NAVY, [s * .23, y(.79 + pose.lift * .045 - pose.lid * .02), .53], [.75, .45, .7], { axes: tilt(s * pose.brow * .4) });
   }
-  part('ball', ORANGE, [0, y(.39), .59], [.17, .072, .18], { rough: .5 });
-  part('ball', ORANGE, [0, y(.33 - pose.mouth * .05), .56], [.115, .048, .14], { rough: .5 });
+  const gape = pose.mouth;
+  if (gape > .05) {
+    part('ball', [.5, .1, .12], [0, y(.335 - gape * .035), .565], [.095, .015 + gape * .055, .085]);
+    part('ball', [.98, .45, .45], [0, y(.318 - gape * .06), .61], [.055, .012 + gape * .016, .05]);
+  }
+  part('beak', ORANGE, [0, y(.4), .565], [.165, .085, .215], { gloss: .5 });
+  part('beak', [.93, .45, .05], [0, y(.35 - gape * .085), .555], [.112, .038, .15], { gloss: .35, axes: [[1, 0, 0], [0, Math.cos(gape * .3), Math.sin(gape * .3)], [0, -Math.sin(gape * .3), Math.cos(gape * .3)]] });
 
   if (pose.photo > .01) {
-    const k = pose.photo, py = y(-.6 + .22 * k);
-    part('box', WHITE, [0, py, .92], [.34 * k, .29 * k, .025], { bend: 0, rough: .2 });
-    part('box', [.42, .68, .88], [0, py + .035 * k, .95], [.28 * k, .2 * k, .008], { bend: 0, rough: .15 });
-    part('box', [.35, .65, .38], [0, py - .1 * k, .962], [.28 * k, .065 * k, .006], { bend: 0, rough: .15 });
-    part('ball', GOLD, [.12 * k, py + .12 * k, .97], [.06 * k, .06 * k, .012], { bend: 0, rough: .85 });
+    const k = pose.photo, py = y(-.66 + .22 * k);
+    const card = (mesh, color, dx, dy, dz, w, h, d) => part(mesh, color, [dx * k, py + dy * k, .86 + dz], [w * k, h * k, d], { bend: 0, gloss: .45 });
+    card('box', WHITE, 0, 0, 0, .39, .3, .03);
+    card('box', [.5, .76, .95], 0, 0, .031, .34, .25, .004);
+    card('peak', [.3, .48, .68], .09, -.06, .037, .22, .15, 1);
+    card('peak', [.2, .38, .55], -.1, -.04, .039, .24, .19, 1);
+    card('box', [.93, .73, .34], 0, -.19, .04, .34, .06, .004);
+    card('ball', GOLD, .2, .13, .042, .05, .05, .008);
   }
-  for (const s of [-1, 1]) {
-    const aim = s < 0 ? pose.left : pose.right;
-    flipper(s, aim, lift - drop);
-  }
+  for (const s of [-1, 1]) wing(s, s < 0 ? pose.left : pose.right, lift - drop);
 }
 
 const MOODS = {
-  happy: {}, welcoming: { wave: 1 }, excited: { cheer: .8, hop: .5 }, celebrating: { cheer: 1, hop: 1 },
-  curious: { roll: .17, scan: 1 }, thinking: { roll: -.12, scan: 1 }, surprised: { cheer: .45, mouth: 1 },
-  sad: { roll: .09, pitch: .25, brow: 1 }, confused: { roll: .24, scan: 1, brow: .6 }, sleeping: { pitch: .25, shut: 1, sit: 1 },
+  happy: {}, welcoming: { wave: 1, lift: .5, mouth: .35, pupil: 1.06 }, excited: { cheer: .8, hop: .5, lift: .8, mouth: .7, pupil: 1.12 },
+  celebrating: { cheer: 1, hop: 1, lift: 1, mouth: .9 }, curious: { roll: .15, scan: 1, lift: .6, pupil: 1.08 },
+  thinking: { roll: -.11, scan: 1, lid: .35, brow: -.25 }, surprised: { cheer: .4, mouth: 1, lift: 1.3, pupil: .78 },
+  sad: { roll: .08, pitch: .24, brow: 1, lid: .4, pupil: 1.1 }, confused: { roll: .22, scan: 1, brow: .7, lift: .3, mouth: .15 },
+  sleeping: { pitch: .25, shut: 1, sit: 1 },
 };
-const REST = [.11, .8, -.4], CHEER = [.1, 1.05, .36], WAVE = [.1, 1.08, .48], HIDE = [1.29, .78, .57], HOLD = [1.08, .97, -.4];
+const REST = [.1, .86, -.42], CHEER = [.1, 1.08, .42], WAVE = [.1, 1.1, .55], HIDE = [1.28, .77, .57], HOLD = [1.19, 1.05, -.45];
 const mixAim = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
 
 const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -259,9 +286,10 @@ function goals(el, state, now) {
   const following = now - pointer.at < 2500;
   const box = following ? state.canvas.getBoundingClientRect() : null;
   const clamp = (v) => Math.max(-1, Math.min(1, v));
-  const lx = following ? clamp((pointer.x - box.x - box.width / 2) / 300) : Math.sin(t * (mood.scan ? 1.1 : .45)) * (mood.scan ? .9 : .3);
+  const glance = Math.floor(t / 1.9), jitter = still.matches ? 0 : (Math.sin(glance * 91.7) % 1) * .35;
+  const lx = following ? clamp((pointer.x - box.x - box.width / 2) / 300) : Math.sin(t * (mood.scan ? 1.1 : .45)) * (mood.scan ? .9 : .2) + jitter;
   const ly = following ? clamp((pointer.y - box.y - box.height / 2) / 300) : 0;
-  const holding = el.id === 'uploadPip' && ['thinking', 'excited'].includes(el.dataset.pip);
+  const holding = !secret && !!(el.closest('#landing, .feedState') || (el.id === 'uploadPip' && ['thinking', 'excited'].includes(el.dataset.pip)));
   const cheer = Math.max(mood.cheer || 0, poke ? 1 : 0);
   const stroll = (t + 9) % 14;
   const walking = !still.matches && !following && !secret && !holding && !poke && stroll < 4 && ['happy', 'welcoming'].includes(el.dataset.pip) && !el.closest('.feedState');
@@ -277,8 +305,10 @@ function goals(el, state, now) {
     yaw: secret ? 0 : lx * .18, pitch: secret ? 0 : ly * .1 + (mood.pitch || 0) * .7, roll: (mood.roll || 0) + (walking ? Math.sin(t * 8) * .07 : 0),
     walk: walking ? Math.sin(stroll / 4 * Math.PI * 2) * .28 : 0,
     step: walking ? Math.sin(t * 8) : 0,
-    gazeX: lx, gazeY: ly, brow: mood.brow || 0, mouth: mood.mouth || (poke || (following && Math.hypot(lx, ly) < .2) ? 1 : 0),
-    sit: mood.sit || el.closest('.feedState') ? 1 : 0, photo: holding ? 1 : 0,
+    gazeX: lx, gazeY: ly, brow: mood.brow || 0, lid: mood.lid || 0,
+    lift: (mood.lift || 0) + (t % 6.5 < .45 ? .45 : 0), pupil: (mood.pupil || 1) + (following && Math.hypot(lx, ly) < .35 ? .1 : 0),
+    wink: !secret && (poke > .35 && poke < .7 || mood.wave && t % 7 > 3 && t % 7 < 3.35) ? 1 : 0, mouth: mood.mouth || (poke || (following && Math.hypot(lx, ly) < .2) ? 1 : 0),
+    sit: mood.sit || el.closest('.feedState') ? 1 : 0, smile: poke > .7 || el.dataset.pip === 'celebrating' ? 1 : 0, photo: holding ? 1 : 0,
     hopping: still.matches ? 0 : Math.max(mood.hop || 0, poke ? 1 : 0),
     shut: mood.shut || (secret && !peek) ? 1 : 0, left, right,
     spin: state.drag || now - state.touched < 5000 ? state.spin
@@ -385,6 +415,6 @@ export function attach(el) {
 }
 
 export function portrait(px, aims = {}) {
-  render({ yaw: 0, pitch: 0, roll: 0, gazeX: 0, gazeY: 0, brow: 0, mouth: 0, sit: 0, photo: 0, spin: 0, walk: 0, step: 0, hop: 0, breathe: 0, blink: 1, left: REST, right: REST, ...aims }, px);
+  render({ yaw: 0, pitch: 0, roll: 0, gazeX: 0, gazeY: 0, brow: 0, mouth: 0, smile: 0, lid: 0, lift: 0, pupil: 1, wink: 0, sit: 0, photo: 0, spin: 0, walk: 0, step: 0, hop: 0, breathe: 0, blink: 1, left: REST, right: REST, ...aims }, px);
   return source.toDataURL('image/png');
 }
