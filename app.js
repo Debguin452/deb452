@@ -79,10 +79,24 @@ themeToggle?.querySelectorAll('.themeOpt').forEach((b) => {
 
 const SHARE_ORIGIN = location.hostname.endsWith('.pages.dev') ? 'https://ourphoto.pages.dev' : location.origin;
 
+// Removed items fade and fold away, so the list closes up instead of jumping.
+async function leave(el) {
+  if (!el) return;
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    el.style.overflow = 'hidden';
+    const fold = el.matches('.profileThumb') ? [{ scale: 1 }, { scale: .85 }]
+      : [{ height: `${el.offsetHeight}px` }, { height: 0, minHeight: 0, marginBlock: 0, paddingBlock: 0 }];
+    await el.animate([{ ...fold[0], opacity: 1 }, { ...fold[1], opacity: 0 }], { duration: 280, easing: 'ease-in-out', fill: 'forwards' }).finished.catch(() => {});
+  }
+  el.remove();
+}
+
 function mountPenguins(root = document) {
   root.querySelectorAll('[data-pip]').forEach((el) => {
     if (el.dataset.pipDone !== el.dataset.pip) {
+      const live = el.querySelector(':scope > .pip3d');
       el.innerHTML = pip(el.dataset.pip);
+      if (live) el.append(live);
       el.dataset.pipDone = el.dataset.pip;
     }
     if (el.matches('.mascot, .uploadPip, .profilePip, .notifyPip, .friendsPip')) {
@@ -149,6 +163,7 @@ function showSignedOut() {
   loadPulse();
   loadGuestbook();
   landing.hidden = false;
+  landing.classList.add('greet');
   app.hidden = true;
   profileBtn.hidden = true;
   inviteBtn.hidden = true;
@@ -364,8 +379,10 @@ function openProfile(user) {
   initial.textContent = user.charAt(0);
   $('#profileName').textContent = user;
   exitSelection();
+  profileTabs.scrollLeft = 0;
   const isMe = user === me;
   profileTabs.hidden = !isMe;
+  profileTabs.onclick = (e) => e.target.closest('button')?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
   profilePostsToolbar.hidden = !isMe;
   profileTabs.querySelectorAll('.profileTab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === 'posts')));
   hideProfilePanes();
@@ -753,7 +770,7 @@ $('#selectArchive').addEventListener('click', async () => {
     });
     const body = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(body.error || 'failed');
-    for (const id of body.succeeded || []) profileGrid.querySelector(`.profileThumb[data-id="${id}"]`)?.remove();
+    for (const id of body.succeeded || []) leave(profileGrid.querySelector(`.profileThumb[data-id="${id}"]`));
     toast(`archived ${(body.succeeded || []).length} post${(body.succeeded || []).length === 1 ? '' : 's'}`);
     exitSelection();
   } catch {
@@ -778,7 +795,7 @@ $('#selectDelete').addEventListener('click', async () => {
     });
     const body = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(body.error || 'failed');
-    for (const id of body.succeeded || []) profileGrid.querySelector(`.profileThumb[data-id="${id}"]`)?.remove();
+    for (const id of body.succeeded || []) leave(profileGrid.querySelector(`.profileThumb[data-id="${id}"]`));
     toast(`deleted ${(body.succeeded || []).length} post${(body.succeeded || []).length === 1 ? '' : 's'}`);
     exitSelection();
   } catch {
@@ -961,7 +978,7 @@ function addRestoreButton(thumb, mediaId) {
         method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ archived: false }),
       });
       if (!r.ok) { btn.disabled = false; return; }
-      thumb.remove();
+      await leave(thumb);
       if (archivedState) archivedState.items = archivedState.items.filter((it) => it.id !== mediaId);
       if (!archivedGrid.querySelector('.profileThumb')) archivedEmptyState();
     } catch {
@@ -1987,7 +2004,7 @@ async function deleteComment(mediaId, li) {
   try {
     const r = await fetch(`/api/media/${mediaId}/comments/${id}`, { method: 'DELETE' });
     if (!r.ok) throw new Error('delete failed');
-    li.remove();
+    await leave(li);
     const countOut = document.querySelector(`.post[data-id="${mediaId}"] .commentCount`);
     if (countOut) countOut.textContent = Math.max(0, Number(countOut.textContent) - 1);
   } catch {
@@ -2053,7 +2070,7 @@ async function archivePost(id, article, archived = true) {
       method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ archived }),
     });
     if (!r.ok) throw new Error('failed');
-    article.remove();
+    await leave(article);
     toast(archived ? 'archived \u2014 only you can see it now' : 'unarchived');
   } catch {
     toast(`couldn\u2019t ${archived ? 'archive' : 'unarchive'} that \u2014 try again`);
@@ -2162,7 +2179,7 @@ async function deletePost(id, article) {
   try {
     const r = await fetch(`/api/media/${id}`, { method: 'DELETE' });
     if (!r.ok) throw new Error('delete failed');
-    article.remove();
+    await leave(article);
   } catch {
     article.classList.remove('removing');
     toast('couldn\u2019t delete that post \u2014 try again');
