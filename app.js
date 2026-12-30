@@ -2903,3 +2903,19 @@ mountPenguins(offlineBar);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 boot();
+
+const storageSize = (bytes) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${(bytes / 1e6).toFixed(1)} MB`;
+new MutationObserver(async () => {
+  if (!$('#profileDialog').open) return;
+  try {
+    const r = await fetch('/api/storage');
+    if (!r.ok) return;
+    const data = await r.json();
+    $('#storageBar').hidden = data.totalCapBytes === null;
+    $('#storageBar').value = data.percentUsed || 0;
+    $('#storageText').textContent = data.totalCapBytes === null
+      ? `${storageSize(data.usedBytes)} used by the group`
+      : `${storageSize(data.usedBytes)} used \u00b7 about ${storageSize(data.remainingBytes)} free`;
+    $('#storageMeter').hidden = false;
+  } catch {}
+}).observe($('#profileDialog'), { attributeFilter: ['open'] });

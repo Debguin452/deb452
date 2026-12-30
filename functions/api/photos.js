@@ -231,13 +231,9 @@ export const onRequestGet = safe(async ({ request, env }) => {
   // Your archive is yours alone — never usable to browse someone else's.
   if (archivedOnly && filterUser !== user) return json({ error: 'can only view your own archive' }, { status: 403 });
 
-  // The main feed is for seeing what friends posted — the signed-in
-  // user's own posts live in their Profile instead, never here. Only a
-  // filterUser request (someone's own profile, including the viewer's)
-  // or the archive view should ever include the viewer's own posts.
   const page = (filterUser || filterMonth || archivedOnly)
-    ? await chronologicalPage(env, user, { cursor, filterUser, filterMonth, archivedOnly, excludeUser: filterUser ? null : user })
-    : await rankedPage(env, user, cursor, { excludeUser: user });
+    ? await chronologicalPage(env, user, { cursor, filterUser, filterMonth, archivedOnly })
+    : await rankedPage(env, user, cursor);
 
   return json(page);
 });
