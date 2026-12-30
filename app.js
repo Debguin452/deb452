@@ -84,9 +84,9 @@ async function leave(el) {
   if (!el) return;
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
     el.style.overflow = 'hidden';
-    const fold = el.matches('.profileThumb') ? [{ scale: 1 }, { scale: .85 }]
-      : [{ height: `${el.offsetHeight}px` }, { height: 0, minHeight: 0, marginBlock: 0, paddingBlock: 0 }];
-    await el.animate([{ ...fold[0], opacity: 1 }, { ...fold[1], opacity: 0 }], { duration: 280, easing: 'ease-in-out', fill: 'forwards' }).finished.catch(() => {});
+    const fold = el.matches('.profileThumb') ? [{ scale: 1, rotate: '0deg' }, { scale: 0, rotate: '-25deg' }]
+      : [{ height: `${el.offsetHeight}px`, translate: '0 0' }, { height: 0, minHeight: 0, marginBlock: 0, paddingBlock: 0, translate: '-110% 0' }];
+    await el.animate(fold, { duration: 380, easing: 'ease-in-out', fill: 'forwards' }).finished.catch(() => {});
   }
   el.remove();
 }
@@ -179,6 +179,7 @@ function showSignedOut() {
 }
 
 function enterApp() {
+  import('./js/roam.js').then((m) => m.start()).catch(() => {});
   loginDialog.close();
   registerDialog.close();
   landing.hidden = true;
@@ -1584,7 +1585,7 @@ async function loadMore(first = false) {
     feedState({
       expression: filtered ? 'curious' : 'sleeping',
       title: filtered ? 'nothing in this view' : 'nothing here yet',
-      text: filtered ? 'try another month.' : 'Pip is napping until someone adds the first photo.',
+      text: filtered ? 'try another month.' : 'Pip is waiting for someone to add the first photo.',
       actions: filtered
         ? [{ label: 'show everyone', icon: 'home', primary: true, onClick: () => { monthPicker.value = ''; setFilter({ month: null }); } }]
         : [{ label: 'add a photo', icon: 'plus', primary: true, onClick: () => composeDialog.showModal() }],

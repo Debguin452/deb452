@@ -949,7 +949,7 @@ code, kbd, pre, small, b, strong, em, i, meter { font-family: var(--serif); }
 #feedToolbar { box-sizing: border-box; width: 100%; max-width: 480px; margin-inline: auto; }
 
 /* views ease in whenever they are shown; "backwards" leaves no stacking context behind */
-:is(#landing, #app, #friendsSection, #feed, #feedToolbar, #profileGrid, #profileAlbums, #profilePostsToolbar, #profileSelectionBar, #offlineBar, .mediaDetails):not([hidden]) { animation: fade .35s ease backwards; }
+:is(#landing, #app, #friendsSection, #feed, #feedToolbar, #profileGrid, #profileAlbums, #profilePostsToolbar, #profileSelectionBar, #offlineBar, .mediaDetails):not([hidden]) { animation: slideIn .45s var(--spring) backwards; }
 [data-pip] > svg.pip, .pip3d { transition: opacity .35s ease; }
 .is3d > svg.pip { opacity: 0; }
 .pipSays { visibility: hidden; position: relative; justify-self: center; margin: 0; padding: .5rem .9rem; border-radius: 1rem; background: var(--surface); font-size: 1.05rem; }
@@ -957,3 +957,18 @@ code, kbd, pre, small, b, strong, em, i, meter { font-family: var(--serif); }
 .pipSays::after { content: ""; position: absolute; left: 50%; bottom: -.3rem; width: .7rem; height: .7rem; translate: -50% 0; rotate: 45deg; background: inherit; }
 #landing.greet .pipSays { animation: says 4.2s ease .3s both; }
 @keyframes says { 0% { visibility: visible; opacity: 0; scale: .8; } 10%, 85% { visibility: visible; opacity: 1; scale: 1; } 100% { visibility: hidden; opacity: 0; scale: .95; } }
+
+/* motion, not fading: things slide, pop and bounce into place */
+@keyframes slideIn { from { translate: 48px 0; scale: .97; } }
+@keyframes rise { 0% { translate: 0 44px; scale: .88; } 65% { translate: 0 -6px; scale: 1.02; } }
+@keyframes popIn { 0% { translate: 0 60vh; } 70% { translate: 0 -10px; } }
+@keyframes drop { 0% { scale: 0; rotate: -8deg; } 70% { scale: 1.08; rotate: 2deg; } }
+#viewer[open], #postViewer[open], #profileDialog[open], #albumsDialog[open] { animation: popIn .45s var(--ease) backwards; }
+.profileThumb img, .profileThumb video { animation: drop .45s var(--spring) backwards; }
+dialog:not([open]) { opacity: 1; translate: 0 100vh; }
+dialog { transition: translate .28s ease-in, overlay .28s allow-discrete, display .28s allow-discrete; }
+.roamPip { position: fixed; top: 0; left: 0; width: 72px; z-index: 40; pointer-events: none; }
+.roamPip .pip3d { pointer-events: auto; }
+body.roaming :is(.mascot, .uploadPip, .profilePip, .notifyPip, .friendsPip):not(.roamPip) { visibility: hidden; }
+.roamPip.mascot { margin: 0; max-width: none; }
+.roamPip[hidden] { display: none; }

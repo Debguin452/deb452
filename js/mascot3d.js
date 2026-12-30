@@ -308,7 +308,8 @@ function goals(el, state, now) {
   const field = document.activeElement;
   const secret = field?.type === 'password' && el.closest('dialog') === field.closest('dialog');
   const peek = secret && field.value.length >= 8;
-  const tapped = !base.shut && since < 700;
+  const poke = !base.shut && since < 1200 ? 1 : 0;
+  const way2 = el.dataset.walk === undefined ? null : Number(el.dataset.walk);
   const dizzy = now < state.dizzy;
   const reel = dizzy && !still.matches ? t * 7 : 0;
   const following = now - pointer.at < 2500;
@@ -318,9 +319,9 @@ function goals(el, state, now) {
   const lx = following ? clamp((pointer.x - box.x - box.width / 2) / 300) : Math.sin(t * (mood.scan ? 1.1 : .45)) * (mood.scan ? .9 : .2) + jitter;
   const ly = following ? clamp((pointer.y - box.y - box.height / 2) / 300) : 0;
   const holding = !secret && !hello && !!(el.closest('#landing, .feedState') || (el.id === 'uploadPip' && ['thinking', 'excited'].includes(el.dataset.pip)));
-  const cheer = mood.cheer || 0;
+  const cheer = poke || mood.cheer || 0;
   const stroll = (t + 9) % 14;
-  const walking = !still.matches && !onLanding && !following && !secret && !holding && !tapped && !dizzy && stroll < 4 && ['happy', 'welcoming'].includes(el.dataset.pip) && !el.closest('.feedState');
+  const walking = !still.matches && !onLanding && !following && !secret && !holding && !poke && way2 === null && !dizzy && stroll < 4 && ['happy', 'welcoming'].includes(el.dataset.pip) && !el.closest('.feedState');
   const way = walking ? Math.cos(stroll / 4 * Math.PI * 2) : 0;
   const waving = !secret && !walking && !holding && (hello || (mood.wave && t % 7 < 2.6));
   const talking = hello && !still.matches && now - state.born > 400 && now - state.born < 2600;
@@ -331,17 +332,17 @@ function goals(el, state, now) {
   if (holding) left = right = HOLD;
   if (secret) { left = HIDE; right = peek ? [HIDE[0], HIDE[1], .34] : HIDE; }
   return {
-    yaw: secret ? 0 : dizzy ? Math.sin(reel) * .45 : state.drag?.moved ? state.drag.lead : lx * .18, pitch: secret ? 0 : ly * .1 + (mood.pitch || 0) * .7, roll: (mood.roll || 0) + (reel ? Math.cos(reel) * .22 : 0) + (walking ? Math.sin(t * 8) * .07 : 0),
+    yaw: secret ? 0 : dizzy ? Math.sin(reel) * .45 : state.drag?.moved ? state.drag.lead : lx * .18, pitch: secret ? 0 : ly * .1 + (mood.pitch || 0) * .7, roll: (way2 ? Math.sin(t * 11) * .11 : 0) + (mood.roll || 0) + (reel ? Math.cos(reel) * .22 : 0) + (walking ? Math.sin(t * 8) * .07 : 0),
     walk: walking ? Math.sin(stroll / 4 * Math.PI * 2) * .28 : 0,
-    step: walking ? Math.sin(t * 8) : 0,
+    step: way2 ? Math.sin(t * 11) : walking ? Math.sin(t * 8) : 0,
     gazeX: lx, gazeY: ly, brow: mood.brow || 0, lid: mood.lid || 0,
     lift: (mood.lift || 0) + (t % 6.5 < .45 ? .45 : 0), pupil: (mood.pupil || 1) + (following && Math.hypot(lx, ly) < .35 ? .1 : 0),
-    wink: !secret && (!tapped && mood.wave && t % 7 > 3 && t % 7 < 3.35) ? 1 : 0, mouth: talking ? .25 + .35 * Math.abs(Math.sin(t * 11)) : holding ? .2 : mood.mouth || (!tapped && (following && Math.hypot(lx, ly) < .2) ? 1 : 0),
+    wink: !secret && (!poke && mood.wave && t % 7 > 3 && t % 7 < 3.35) ? 1 : 0, mouth: poke ? .9 : talking ? .25 + .35 * Math.abs(Math.sin(t * 11)) : holding ? .2 : mood.mouth || ((following && Math.hypot(lx, ly) < .2) ? 1 : 0),
     sit: mood.sit || el.closest('.feedState') ? 1 : 0, smile: el.dataset.pip === 'celebrating' ? 1 : 0, photo: holding ? 1 : 0,
-    hopping: still.matches ? 0 : mood.hop || 0,
+    hopping: still.matches ? 0 : poke || mood.hop || (way2 ? .45 : 0),
     shut: mood.shut || (secret && !peek) ? 1 : 0, left, right,
-    close: tapped ? 1 : 0, dizzy: dizzy ? 1 : 0,
-    spin: state.drag || now - state.touched < 5000 ? state.spin
+    dizzy: dizzy ? 1 : 0,
+    spin: way2 && !state.drag ? way2 * .9 : state.drag || now - state.touched < 5000 ? state.spin
       : Math.round(state.spin / 6.2832) * 6.2832 + (secret ? 0 : following ? lx * .5 : way * .7),
   };
 }
@@ -373,7 +374,7 @@ function draw(el, state, now) {
   render({
     ...p,
     left: [p.left0, p.left1, p.left2], right: [p.right0, p.right1, p.right2],
-    blink: blink * (1 - p.shut) * (1 - Math.max(0, Math.min(1, p.close * 1.3))),
+    blink: blink * (1 - p.shut),
     orbit: still.matches ? .6 : t * 4,
     hop: p.hopping * .05 * (.5 - .5 * Math.cos(t * 9)),
     breathe: still.matches ? 0 : Math.sin(t * 2.2) * .012,
@@ -389,7 +390,7 @@ function frame(now) {
   let visible = false;
   for (const [el, state] of hosts) {
     if (!el.isConnected) { hosts.delete(el); continue; }
-    if (!el.offsetWidth || el.checkVisibility?.() === false) continue;
+    if (!el.offsetWidth || el.checkVisibility?.({ visibilityProperty: true, checkVisibilityCSS: true }) === false) continue;
     visible = true;
     draw(el, state, now);
     el.classList.add('is3d');
@@ -441,13 +442,22 @@ export function attach(el) {
       if (drag.turned > 2.5) state.dizzy = performance.now() + 2200;
     });
     for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, () => {
-      if (type === 'pointerup' && state.drag && !state.drag.moved) state.poked = performance.now();
+      if (type === 'pointerup' && state.drag && !state.drag.moved) jump(el);
       state.drag = null;
       state.touched = performance.now();
     });
     hosts.set(el, state);
   }
   if (!state.canvas.isConnected) el.append(state.canvas);
+  wake();
+}
+
+// a real leap: the whole penguin leaves the ground, lands and bounces
+export function jump(el) {
+  const state = hosts.get(el);
+  if (!state) return;
+  state.poked = performance.now();
+  if (!still.matches) state.canvas.animate([0, -24, 0, -9, 0].map((v) => ({ translate: `0 ${v}%` })), { duration: 850, easing: 'ease-in-out' });
   wake();
 }
 
