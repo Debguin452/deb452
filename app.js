@@ -179,7 +179,10 @@ function enterApp() {
   setLabel(mobileProfile, 'profile');
   setIcon(mobileProfile, 'user');
   setLabel(mobileHome, 'feed');
-  toast(`hey ${me}, welcome back`);
+  let greeted = false;
+  try { greeted = !!sessionStorage.getItem('ourphoto-greeted'); sessionStorage.setItem('ourphoto-greeted', '1'); } catch {}
+  if (!greeted) toast(`hey ${me}, welcome back`, 4000, 'welcoming');
+  loadStorage();
   loadMore(true);
   loadMemories();
   initNotifications();
@@ -1876,7 +1879,7 @@ async function toggleLove(id, btn) {
   const was = btn.getAttribute('aria-pressed') === 'true';
   const count = Number(btn.querySelector('.loveCount').textContent) || 0;
   setLove(btn, !was, Math.max(0, count + (was ? -1 : 1)));
-  if (!was) celebrate(btn);
+  if (!was) { celebrate(btn); riseHearts(btn); pluck(); }
   btn.disabled = true;
   try {
     const r = await fetch(`/api/media/${id}/love`, { method: 'POST' });
@@ -2905,17 +2908,71 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
 boot();
 
 const storageSize = (bytes) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${(bytes / 1e6).toFixed(1)} MB`;
-new MutationObserver(async () => {
-  if (!$('#profileDialog').open) return;
+async function loadStorage() {
   try {
     const r = await fetch('/api/storage');
     if (!r.ok) return;
     const data = await r.json();
-    $('#storageBar').hidden = data.totalCapBytes === null;
-    $('#storageBar').value = data.percentUsed || 0;
-    $('#storageText').textContent = data.totalCapBytes === null
-      ? `${storageSize(data.usedBytes)} used by the group`
-      : `${storageSize(data.usedBytes)} used \u00b7 about ${storageSize(data.remainingBytes)} free`;
+    const cap = data.totalCapBytes || 500e6 * data.shards.length;
+    $('#storageBar').value = Math.min(100, data.usedBytes / cap * 100);
+    $('#storageText').textContent = `about ${storageSize(Math.max(0, cap - data.usedBytes))} free`;
+    $('#storageMeter').title = `${storageSize(data.usedBytes)} used of about ${storageSize(cap)}`;
     $('#storageMeter').hidden = false;
   } catch {}
-}).observe($('#profileDialog'), { attributeFilter: ['open'] });
+}
+
+let audio;
+function pluck() {
+  try {
+    audio ||= new AudioContext();
+    audio.resume();
+    const base = 523.25 * (1 + (Math.random() - .5) * .02);
+    [[base, 0], [base * 1.5, .09]].forEach(([freq, delay]) => {
+      [[1, .16, .7], [5.95, .04, .07]].forEach(([ratio, level, decay]) => {
+        const osc = audio.createOscillator();
+        const gain = audio.createGain();
+        const at = audio.currentTime + delay;
+        osc.frequency.value = freq * ratio;
+        gain.gain.setValueAtTime(0, at);
+        gain.gain.linearRampToValueAtTime(level, at + .004);
+        gain.gain.exponentialRampToValueAtTime(.0001, at + decay);
+        osc.connect(gain).connect(audio.destination);
+        osc.start(at);
+        osc.stop(at + decay);
+      });
+    });
+  } catch {}
+}
+
+function riseHearts(btn) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const to = btn.getBoundingClientRect();
+  const x = to.left + 12, y = to.top + 8;
+  for (let i = 0; i < 7; i++) {
+    const heart = document.createElement('span');
+    heart.className = 'risingHeart';
+    heart.textContent = '\u2665';
+    heart.style.fontSize = `${1 + Math.random() * 1.2}rem`;
+    document.body.append(heart);
+    const startX = x + (Math.random() - .5) * 180;
+    heart.animate([
+      { transform: `translate(${startX}px, ${innerHeight}px) scale(.6)`, opacity: 0 },
+      { opacity: 1, offset: .2 },
+      { transform: `translate(${x + (Math.random() - .5) * 60}px, ${y}px) scale(1.2)`, opacity: 1, offset: .82 },
+      { transform: `translate(${x}px, ${y - 30}px) scale(.4)`, opacity: 0 },
+    ], { duration: 750 + Math.random() * 350, delay: i * 45, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'both' }).onfinish = () => heart.remove();
+  }
+}
+
+let swipeFrom = null;
+toastEl.addEventListener('pointerdown', (e) => { swipeFrom = e.clientY; toastEl.setPointerCapture(e.pointerId); });
+toastEl.addEventListener('pointerup', (e) => {
+  if (swipeFrom !== null && swipeFrom - e.clientY > 16) toastEl.classList.remove('show');
+  swipeFrom = null;
+});
+
+$('#mobileBar').addEventListener('click', (e) => {
+  const button = e.target.closest('button');
+  if (!button || button.id === 'mobileUpload') return;
+  for (const other of $('#mobileBar').querySelectorAll('button')) other.classList.toggle('picked', other === button);
+});

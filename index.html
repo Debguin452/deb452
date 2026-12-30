@@ -19,7 +19,7 @@
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
 <link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-<link rel="preload" href="/fonts/literata.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/eb-garamond.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -156,6 +156,7 @@
       <svg class="ico"><use href="#i-calendar"/></svg>
       <input id="monthPicker" type="month" aria-label="jump to a month">
     </label>
+    <div id="storageMeter" hidden><meter id="storageBar" min="0" max="100"></meter><p id="storageText"></p></div>
   </search>
 
   <section id="feed" aria-busy="true"></section>
@@ -178,7 +179,6 @@
     <data id="profileInitial"></data>
     <h2 id="profileName"></h2>
     <p id="profilePostCount"></p>
-    <div id="storageMeter" hidden><meter id="storageBar" min="0" max="100"></meter><p id="storageText"></p></div>
     <div class="profilePip" id="profilePip" data-pip="thinking"></div>
   </header>
   <nav id="profileTabs" hidden>

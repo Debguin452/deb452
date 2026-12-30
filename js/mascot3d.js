@@ -1,4 +1,4 @@
-const VS = `attribute vec3 p,n;uniform mat3 M;uniform vec3 O,S,H;uniform float B,V;varying vec3 N,Q;
+const VS = `attribute vec3 p,n;uniform mat3 M;uniform vec3 O,S,H;uniform float B,V,W;varying vec3 N,Q;
 mat3 rx(float a){return mat3(1,0,0,0,cos(a),sin(a),0,-sin(a),cos(a));}
 mat3 ry(float a){return mat3(cos(a),0,-sin(a),0,1,0,sin(a),0,cos(a));}
 mat3 rz(float a){return mat3(cos(a),sin(a),0,-sin(a),cos(a),0,0,0,1);}
@@ -9,7 +9,7 @@ void main(){
  vec3 c=vec3(0,.1,0);w=view*(h*(w-c)+c);
  N=view*h*(M*(n/S));
  float d=1.-w.z*.1;
- gl_Position=vec4(w.x*.75,(w.y-.02)*.75,-w.z*.3*d,d);}`;
+ gl_Position=vec4((w.x+W)*.75,(w.y-.02)*.75,-w.z*.3*d,d);}`;
 
 const FS = `precision mediump float;varying vec3 N,Q;uniform vec3 C;uniform float P,A;
 float spot(vec2 q){return 1.-smoothstep(.96,1.04,length(q));}
@@ -101,7 +101,7 @@ function setup() {
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
   gl.useProgram(program);
-  for (const name of 'MOSHBCPAV') loc[name] = gl.getUniformLocation(program, name);
+  for (const name of 'MOSHBCPAVW') loc[name] = gl.getUniformLocation(program, name);
   for (const mesh of Object.values(meshes)) {
     mesh.vbo = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
@@ -165,6 +165,7 @@ function render(pose, px) {
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.uniform3f(loc.H, pose.yaw, pose.pitch, pose.roll);
   gl.uniform1f(loc.V, pose.spin);
+  gl.uniform1f(loc.W, pose.walk);
   const lift = pose.hop + pose.breathe;
   const drop = pose.sit * .1;
   const y = (v) => v + lift - drop;
@@ -172,7 +173,7 @@ function render(pose, px) {
   gl.depthMask(false);
   part('ball', BLACK, [0, -1.1, 0], [.82, .06, .5], { bend: 0, alpha: .3 });
   gl.depthMask(true);
-  for (const s of [-1, 1]) part('ball', ORANGE, [s * (.3 + pose.sit * .08), -1 + pose.hop * .8, .34 + pose.sit * .4], [.24, .11 + pose.sit * .03, .32], { bend: 0 });
+  for (const s of [-1, 1]) part('ball', ORANGE, [s * (.3 + pose.sit * .08), -1 + pose.hop * .8 + Math.max(0, s * pose.step) * .11, .34 + pose.sit * .4], [.24, .11 + pose.sit * .03, .32], { bend: 0 });
 
   part('body', NAVY, [0, y(0), 0], [1, 1, 1], { paint: 1 });
   part('scarf', GOLD, [0, y(.08), 0], [1, 1, 1]);
@@ -215,12 +216,16 @@ const pointer = { x: 0, y: 0, at: -1e4 };
 let frameId = 0, idle = 0;
 
 function goals(el, state, now) {
-  const mood = MOODS[el.dataset.pip] || MOODS.happy;
+  const base = MOODS[el.dataset.pip] || MOODS.happy;
+  const since = now - state.poked;
+  const woken = !!base.shut && since < 6000;
+  el.classList.toggle('awake', woken);
+  const mood = woken ? { mouth: since < 1400 ? 1 : 0, cheer: since < 1400 ? .5 : 0 } : base;
   const t = still.matches ? 0 : now / 1000;
   const field = document.activeElement;
   const secret = field?.type === 'password' && el.closest('dialog') === field.closest('dialog');
   const peek = secret && field.value.length >= 8;
-  const poke = Math.max(0, 1 - (now - state.poked) / 1200);
+  const poke = base.shut || base.brow ? 0 : Math.max(0, 1 - since / 1200);
   const following = now - pointer.at < 2500;
   const box = following ? state.canvas.getBoundingClientRect() : null;
   const clamp = (v) => Math.max(-1, Math.min(1, v));
@@ -228,7 +233,10 @@ function goals(el, state, now) {
   const ly = following ? clamp((pointer.y - box.y - box.height / 2) / 300) : 0;
   const holding = el.id === 'uploadPip' && ['thinking', 'excited'].includes(el.dataset.pip);
   const cheer = Math.max(mood.cheer || 0, poke ? 1 : 0);
-  const waving = mood.wave && !secret && t % 7 < 2.6;
+  const stroll = (t + 9) % 14;
+  const walking = !still.matches && !following && !secret && !holding && !poke && stroll < 4 && ['happy', 'welcoming'].includes(el.dataset.pip) && !el.closest('.feedState');
+  const way = walking ? Math.cos(stroll / 4 * Math.PI * 2) : 0;
+  const waving = mood.wave && !secret && !walking && t % 7 < 2.6;
   const swing = Math.sin(t * 7) * .2;
 
   let left = mixAim(REST, CHEER, cheer), right = left;
@@ -236,12 +244,15 @@ function goals(el, state, now) {
   if (holding) left = right = HOLD;
   if (secret) { left = HIDE; right = peek ? [HIDE[0], HIDE[1], .34] : HIDE; }
   return {
-    yaw: secret ? 0 : lx * .18, pitch: secret ? 0 : ly * .1 + (mood.pitch || 0) * .7, roll: mood.roll || 0,
-    gazeX: lx, gazeY: ly, brow: mood.brow || 0, mouth: mood.mouth || (poke ? 1 : 0),
+    yaw: secret ? 0 : lx * .18, pitch: secret ? 0 : ly * .1 + (mood.pitch || 0) * .7, roll: (mood.roll || 0) + (walking ? Math.sin(t * 8) * .07 : 0),
+    walk: walking ? Math.sin(stroll / 4 * Math.PI * 2) * .28 : 0,
+    step: walking ? Math.sin(t * 8) : 0,
+    gazeX: lx, gazeY: ly, brow: mood.brow || 0, mouth: mood.mouth || (poke || (following && Math.hypot(lx, ly) < .2) ? 1 : 0),
     sit: mood.sit || el.closest('.feedState') ? 1 : 0, photo: holding ? 1 : 0,
     hopping: still.matches ? 0 : Math.max(mood.hop || 0, poke ? 1 : 0),
     shut: mood.shut || (secret && !peek) ? 1 : 0, left, right,
-    spin: !state.drag && now - state.touched > 5000 ? Math.round(state.spin / 6.2832) * 6.2832 : state.spin,
+    spin: state.drag || now - state.touched < 5000 ? state.spin
+      : Math.round(state.spin / 6.2832) * 6.2832 + (secret ? 0 : following ? lx * .5 : way * .7),
   };
 }
 
@@ -304,6 +315,7 @@ function wake() {
 
 if (ready) {
   addEventListener('pointermove', (e) => Object.assign(pointer, { x: e.clientX, y: e.clientY, at: performance.now() }), { passive: true });
+  addEventListener('pointerdown', (e) => Object.assign(pointer, { x: e.clientX, y: e.clientY, at: performance.now() }), { passive: true });
   for (const type of ['visibilitychange', 'focusin', 'click']) addEventListener(type, wake);
   source.addEventListener('webglcontextlost', () => {
     for (const el of hosts.keys()) el.classList.remove('is3d');
@@ -343,6 +355,6 @@ export function attach(el) {
 }
 
 export function portrait(px, aims = {}) {
-  render({ yaw: 0, pitch: 0, roll: 0, gazeX: 0, gazeY: 0, brow: 0, mouth: 0, sit: 0, photo: 0, spin: 0, hop: 0, breathe: 0, blink: 1, left: REST, right: REST, ...aims }, px);
+  render({ yaw: 0, pitch: 0, roll: 0, gazeX: 0, gazeY: 0, brow: 0, mouth: 0, sit: 0, photo: 0, spin: 0, walk: 0, step: 0, hop: 0, breathe: 0, blink: 1, left: REST, right: REST, ...aims }, px);
   return source.toDataURL('image/png');
 }
