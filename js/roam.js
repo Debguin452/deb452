@@ -5,7 +5,7 @@ import { pip } from './mascot.js';
 const SIZE = 72;
 const SPOTS = '.mascot, .uploadPip, .profilePip, .notifyPip, .friendsPip';
 let el, x = 8, y = 0, size = SIZE, at = { x: 0, y: 0 }, dir = 1, target = 160, perch = null, field = null, rest = 0, last = 0, hop = null, room = null;
-let grab = null, fall = null, act = null, welcome = true, signedIn = false, checked = -1e4;
+let ground = null, grab = null, fall = null, act = null, welcome = true, signedIn = false, checked = -1e4;
 
 const shown = (n) => n && n.getClientRects().length > 0 && !n.hidden;
 const plus = () => (room ? null : ['#mobileUpload', '#fab'].map((s) => document.querySelector(s)).find(shown));
@@ -27,15 +27,20 @@ function goal() {
   return { x: clampX(target), y: floor(), w: SIZE };
 }
 
+// mostly he strolls along the bar; now and then he climbs the + button or plays
 function next(now) {
-  if (Math.random() < .5) {
+  const dice = Math.random();
+  if (dice < .15) {
     act = { mood: ['welcoming', 'excited', 'curious'][Math.floor(Math.random() * 3)], until: now + 2600 };
     if (act.mood === 'excited') jump(el);
     return;
   }
-  const places = [...spots(), plus()].filter((n) => n && n !== perch);
-  perch = places.length && Math.random() < .65 ? places[Math.floor(Math.random() * places.length)] : null;
-  target = box().left + Math.random() * (box().right - box().left - SIZE);
+  const button = plus();
+  perch = button && button !== perch && dice < .3 ? button : null;
+  const { left, right } = box();
+  const span = right - left - SIZE;
+  // always a real walk: at least a third of the bar away from where he stands
+  target = left + ((x - left + span * (.33 + Math.random() * .34)) % span);
 }
 
 // follow the person into dialogs that have a place for him; stay out of the rest
@@ -50,7 +55,7 @@ function enter() {
     el.hidden = false;
     at = { x: 0, y: 0 };
     el.style.translate = '0 0';
-    perch = spots()[0] || null;
+    perch = room ? spots()[0] || null : null;
     rest = 0;
   }
   return welcome;
@@ -67,8 +72,14 @@ function step(now) {
     document.body.classList.toggle('roaming', signedIn);
     welcome = signedIn && enter();
     el.hidden = !welcome;
+    // hung from the bottom edge like the bar itself, so the browser keeps the two together between frames
+    el.style.bottom = `${(document.querySelector('#mobileBar')?.offsetHeight || 4) - 6}px`;
   }
   if (!welcome) return;
+  // the screen changes height as the browser's toolbar slides: move with the bar, don't chase it
+  const level = floor();
+  if (ground !== null && !grab) { y += level - ground; if (hop) hop.y += level - ground; if (fall) fall.from += level - ground; }
+  ground = level;
   // measure before writing anything, so the browser lays out once per frame
   const r = el.getBoundingClientRect();
   const origin = { x: r.left - at.x, y: r.top - at.y };
@@ -126,7 +137,7 @@ function step(now) {
     if (moving) {
       dir = Math.sign(dx);
       x += dir * Math.min(Math.abs(dx), 85 * dt);
-    } else if (!rest) rest = now + 9000 + Math.random() * 8000;
+    } else if (!rest) rest = now + 2200 + Math.random() * 2500;
     else if (now > rest) { rest = 0; if (!field) next(now); }
     el.dataset.walk = moving ? String(dir) : '0';
   }

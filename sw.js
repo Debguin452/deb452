@@ -1,6 +1,6 @@
 const BUILD = '__BUILD__';
 const SHELL_CACHE = `ourphoto-shell-${BUILD}`;
-const ICON_CACHE = 'ourphoto-icons-v3';
+const ICON_CACHE = 'ourphoto-icons-v4';
 const MEDIA_CACHE = 'ourphoto-media-v1';
 const DATA_CACHE = 'ourphoto-data-v1';
 const MEDIA_LIMIT = 400;

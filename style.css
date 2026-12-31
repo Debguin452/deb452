@@ -965,3 +965,5 @@ body:has(#profileView:not([hidden]) #profileSelectionBar:not([hidden])) :is(#mob
 .profileThumb { content-visibility: auto; contain-intrinsic-size: auto 130px; }
 /* phones: live blur behind bars is what makes scrolling stutter */
 @media (pointer: coarse) { *, *::before, *::after, dialog::backdrop { backdrop-filter: none !important; } nav#mobileBar, body > header { background: var(--bg); } }
+.roamPip { will-change: translate; }
+.roamPip { top: auto; bottom: 0; }

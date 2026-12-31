@@ -27,6 +27,9 @@ void main(){
   white*=1.-(1.-smoothstep(-.008,.008,x-(Q.y-.47)*.24))*step(.47,Q.y);
   white*=smoothstep(.026,.044,abs(Q.y-.13-.22*x*x));
   c=mix(c,vec3(1.,.955,.9)-.025*smoothstep(0.,-1.,Q.y),white);
+  vec2 nose=(Q.xy-vec2(0.,.4))/vec2(.21,.13),side=(vec2(x,Q.y)-vec2(.4,.6))/vec2(.15,.22),socket=(vec2(x,Q.y)-vec2(.21,.57))/vec2(.17,.19);
+  float shade=.55*exp(-dot(nose,nose)*1.4)+.6*exp(-dot(side,side)*1.5)+.3*exp(-dot(socket,socket)*1.8);
+  c=mix(c,c*vec3(.74,.64,.66),min(shade,.75)*white);
   c=mix(c,vec3(1.,.6,.58),.55*spot(vec2(x-.37,Q.y-.36)/vec2(.085,.05))*front);}
  if(A<1.){gl_FragColor=vec4(0,0,0,1)*A*pow(abs(n.z),4.);return;}
  vec3 base=pow(c,vec3(2.2)),view=vec3(0,0,1);
@@ -109,16 +112,32 @@ const star = () => {
   return { data, index };
 };
 
+// the lathe body, pushed and pressed into a face: cheeks, muzzle, brow and eye hollows
+const DENTS = [[.3, .36, .2, .042], [0, .4, .17, .05], [.22, .76, .17, .024], [.21, .57, .13, -.022]];
+function skin(u, v) {
+  const a = u * TAU, [r, y] = spline(v), x = Math.sin(a) * r, z = Math.cos(a) * r * .9;
+  let push = 0;
+  if (z > 0) for (const [cx, cy, size, depth] of DENTS) {
+    for (const side of cx ? [-1, 1] : [1]) push += depth * Math.exp(-(((x - side * cx) ** 2 + (y - cy) ** 2) / (size * size)) * 1.6);
+  }
+  push *= Math.min(1, z * 4);
+  return [x * (1 + push * .5), y, z + push];
+}
+function sculpted(u, v) {
+  const e = .004, v0 = Math.max(.002, v - e), v1 = Math.min(.998, v + e);
+  const minus = (p, q) => p.map((n, k) => n - q[k]);
+  const across = minus(skin(u + e, v), skin(u - e, v)), up = minus(skin(u, v1), skin(u, v0));
+  const n = cross(across, up);
+  // the two poles have no width to take a normal from
+  const normal = Math.hypot(...n) > 1e-9 ? unit(n) : [0, v < .5 ? -1 : 1, 0];
+  return [...skin(u, v), ...normal];
+}
+
 const meshes = {
   star: star(),
   box: box(),
   peak: { data: [-1, -1, 0, 0, 0, 1, 1, -1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1], index: [0, 1, 2] },
-  body: surface(72, 80, (u, v) => {
-    const a = u * TAU, [r, y] = spline(v);
-    const [r0, y0] = spline(Math.max(0, v - .005)), [r1, y1] = spline(Math.min(1, v + .005));
-    const len = Math.hypot(r1 - r0, y1 - y0), nr = (y1 - y0) / len, ny = (r0 - r1) / len;
-    return [Math.sin(a) * r, y, Math.cos(a) * r * .9, Math.sin(a) * nr, ny, Math.cos(a) * nr / .9];
-  }),
+  body: surface(72, 80, sculpted),
   ball: surface(32, 22, (u, v) => [...round(u, v), ...round(u, v)]),
   beak: shape(36, 24, (u, v) => {
     const [x, y, z] = round(u, v), tip = Math.max(0, z);
@@ -221,7 +240,7 @@ function wing(side, [angle, radius, height], lift) {
 }
 
 function render(pose, px) {
-  if (source.width < px) source.width = source.height = px;
+  if (source.width !== px) source.width = source.height = px;
   gl.viewport(0, 0, px, px);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -386,7 +405,7 @@ function draw(el, state, now) {
   }, px);
   if (state.canvas.width !== px) state.canvas.width = state.canvas.height = px;
   state.ctx.clearRect(0, 0, px, px);
-  state.ctx.drawImage(source, 0, source.height - px, px, px, 0, 0, px, px);
+  state.ctx.drawImage(source, 0, 0, px, px);
 }
 
 function frame(now) {
@@ -398,8 +417,9 @@ function frame(now) {
     if (!el.offsetWidth || el.checkVisibility?.({ visibilityProperty: true, checkVisibilityCSS: true }) === false) continue;
     visible = true;
     // let scrolling have the whole frame budget
-    if (now - scrolledAt < 140 && el.classList.contains('is3d')) continue;
-    const busy = state.drag || now - state.poked < 1500;
+    const walker = Number(el.dataset.walk);
+    if (!walker && now - scrolledAt < 140 && el.classList.contains('is3d')) continue;
+    const busy = walker || state.drag || now - state.poked < 1500;
     if (!busy && el.classList.contains('is3d') && now - state.last < 30) continue;
     draw(el, state, now);
     el.classList.add('is3d');
@@ -488,6 +508,6 @@ addEventListener('scroll', () => { scrolledAt = performance.now(); }, { passive:
 
 export function portrait(px, aims = {}) {
   source.width = source.height = px;
-  render({ yaw: 0, pitch: 0, roll: 0, gazeX: 0, gazeY: 0, brow: 0, mouth: 0, smile: 0, lid: 0, lift: 0, pupil: 1, wink: 0, sit: 0, photo: 0, spin: 0, walk: 0, step: 0, hop: 0, breathe: 0, blink: 1, left: REST, right: REST, ...aims }, px);
+  render({ yaw: 0, pitch: 0, roll: 0, gazeX: 0, gazeY: 0, brow: 0, mouth: 0, smile: 0, lid: 0, lift: 0, pupil: 1, wink: 0, sit: 0, photo: 0, spin: 0, walk: 0, step: 0, hop: 0, breathe: 0, orbit: 0, dizzy: 0, blink: 1, left: REST, right: REST, ...aims }, px);
   return source.toDataURL('image/png');
 }
