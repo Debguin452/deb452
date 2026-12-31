@@ -1,0 +1,1 @@
+function r(p="happy",{label:i="",className:a=""}={}){let e=i?`role="img" aria-label="${i}"`:'aria-hidden="true"';return`<svg class="pip pip-${p} ${a}" viewBox="0 0 96 96" ${e}><image href="/icons/mascot.png" width="96" height="96"/></svg>`}export{r as a};

@@ -171,12 +171,7 @@
     <ul id="friendsList" aria-busy="true"></ul>
   </section>
 
-  <button id="fab" type="button" aria-label="add a photo or video"><svg class="ico"><use href="#i-plus"/></svg></button>
-
-</main>
-
-<dialog id="profileDialog">
-  <button id="profileClose" type="button" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
+  <section id="profileView" hidden aria-label="profile">
   <header id="profileHead">
     <data id="profileInitial"></data>
     <h2 id="profileName"></h2>
@@ -211,7 +206,31 @@
     <button type="button" class="selectAction danger" id="selectDelete"><svg class="ico"><use href="#i-trash"/></svg><span>delete</span></button>
     <button type="button" class="ghost" id="selectCancel">cancel</button>
   </div>
-</dialog>
+</section>
+
+  <section id="albumsView" hidden aria-label="albums">
+  <button id="albumsBack" type="button" aria-label="back to all albums" hidden><svg class="ico"><use href="#i-chevron-left"/></svg></button>
+  <header id="albumsHead">
+    <h2 id="albumsTitle">albums</h2>
+  </header>
+  <form id="newAlbumForm">
+    <input id="newAlbumName" maxlength="80" placeholder="new album name" required>
+    <button type="submit" class="primary" aria-label="create album"><svg class="ico"><use href="#i-plus"/></svg></button>
+  </form>
+  <p id="newAlbumError" role="alert"></p>
+  <div id="albumsList" aria-busy="true"></div>
+  <div id="albumOwnerActions" hidden>
+    <button id="albumRename" type="button" class="ghost"><svg class="ico"><use href="#i-edit"/></svg><span>rename</span></button>
+    <button id="albumDelete" type="button" class="ghost danger"><svg class="ico"><use href="#i-trash"/></svg><span>delete album</span></button>
+  </div>
+  <div id="albumGrid" aria-busy="true" hidden></div>
+</section>
+
+  <button id="fab" type="button" aria-label="add a photo or video"><svg class="ico"><use href="#i-plus"/></svg></button>
+
+</main>
+
+
 
 <dialog id="settingsDialog">
   <button id="settingsClose" type="button" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
@@ -272,7 +291,6 @@
   <form id="uploadForm">
     <div class="uploadPip" id="uploadPip" data-pip="happy"></div>
     <h2>new post</h2>
-    <p id="composeTargetNote" hidden></p>
     <label for="file" id="dropLabel">
       <svg class="ico big"><use href="#i-upload"/></svg>
       <span>drop or choose photos / videos</span>
@@ -415,27 +433,7 @@
   <p id="newAlbumPickerError" role="alert"></p>
 </dialog>
 
-<dialog id="albumsDialog">
-  <button id="albumsClose" type="button" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
-  <button id="albumsBack" type="button" aria-label="back to all albums" hidden><svg class="ico"><use href="#i-chevron-left"/></svg></button>
-  <header id="albumsHead">
-    <h2 id="albumsTitle">albums</h2>
-  </header>
-  <form id="newAlbumForm">
-    <input id="newAlbumName" maxlength="80" placeholder="new album name" required>
-    <button type="submit" class="primary" aria-label="create album"><svg class="ico"><use href="#i-plus"/></svg></button>
-  </form>
-  <p id="newAlbumError" role="alert"></p>
-  <div id="albumsList" aria-busy="true"></div>
-  <div id="albumDetailActions" hidden>
-    <button id="albumUpload" type="button" class="ghost"><svg class="ico"><use href="#i-plus"/></svg><span>add post</span></button>
-  </div>
-  <div id="albumOwnerActions" hidden>
-    <button id="albumRename" type="button" class="ghost"><svg class="ico"><use href="#i-edit"/></svg><span>rename</span></button>
-    <button id="albumDelete" type="button" class="ghost danger"><svg class="ico"><use href="#i-trash"/></svg><span>delete album</span></button>
-  </div>
-  <div id="albumGrid" aria-busy="true" hidden></div>
-</dialog>
+
 
 <nav id="mobileBar" hidden>
   <button id="mobileHome" type="button" aria-current="page"><svg class="ico"><use href="#i-home"/></svg><span>feed</span></button>

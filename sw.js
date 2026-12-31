@@ -1,6 +1,9 @@
 const BUILD = '__BUILD__';
 const SHELL_CACHE = `ourphoto-shell-${BUILD}`;
 const ICON_CACHE = 'ourphoto-icons-v3';
+const MEDIA_CACHE = 'ourphoto-media-v1';
+const DATA_CACHE = 'ourphoto-data-v1';
+const MEDIA_LIMIT = 400;
 const SHELL = ['/', '/style.css', '/app.js', '/manifest.json'];
 const ICON = '/icons/icon-192.png';
 const BADGE = '/icons/badge-96.png';
@@ -12,7 +15,7 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    const keep = new Set([SHELL_CACHE, ICON_CACHE]);
+    const keep = new Set([SHELL_CACHE, ICON_CACHE, MEDIA_CACHE, DATA_CACHE]);
     for (const key of await caches.keys()) if (!keep.has(key)) await caches.delete(key);
     await self.clients.claim();
   })());
@@ -20,8 +23,36 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  // signing in or out must never leave the previous person's photos behind
+  if (req.method === 'POST' && /^\/api\/auth\/(login|logout|register)/.test(url.pathname)) {
+    event.waitUntil(Promise.all([caches.delete(MEDIA_CACHE), caches.delete(DATA_CACHE)]));
+  }
+  if (req.method !== 'GET') return;
+  // photos never change once uploaded: serve from cache after the first load
+  if (url.origin === location.origin && url.pathname.startsWith('/api/media/') && !req.headers.has('range')) {
+    event.respondWith(caches.open(MEDIA_CACHE).then(async (cache) => {
+      const hit = await cache.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.status === 200 && /^image\//.test(res.headers.get('content-type') || '')) {
+        event.waitUntil(cache.put(req, res.clone()).then(async () => {
+          const keys = await cache.keys();
+          await Promise.all(keys.slice(0, Math.max(0, keys.length - MEDIA_LIMIT)).map((k) => cache.delete(k)));
+        }).catch(() => {}));
+      }
+      return res;
+    }));
+    return;
+  }
+  // post lists: fresh from the network, the last copy when offline
+  if (url.origin === location.origin && url.pathname === '/api/photos') {
+    event.respondWith(fetch(req).then((res) => {
+      if (res.ok) { const copy = res.clone(); event.waitUntil(caches.open(DATA_CACHE).then((c) => c.put(req, copy))); }
+      return res;
+    }).catch(async () => (await caches.match(req)) || Response.error()));
+    return;
+  }
   if (url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
 
   if (url.pathname.startsWith('/icons/') || url.pathname.startsWith('/fonts/')) {

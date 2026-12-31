@@ -11,7 +11,7 @@ const shown = (n) => n && n.getClientRects().length > 0 && !n.hidden;
 const plus = () => (room ? null : ['#mobileUpload', '#fab'].map((s) => document.querySelector(s)).find(shown));
 // every place a still Pip used to sit, on the screen or dialog you are looking at
 const spots = () => [...(room || document.querySelector('#app')).querySelectorAll(SPOTS)]
-  .filter((n) => n !== el && shown(n) && (room || !n.closest('dialog')) && n.getBoundingClientRect().bottom > 0 && n.getBoundingClientRect().top < innerHeight);
+  .filter((n) => n !== el && shown(n) && (room || !n.closest('dialog')) && n.getBoundingClientRect().top > (room ? 0 : 60) && n.getBoundingClientRect().bottom < floor() + SIZE);
 const box = () => room?.getBoundingClientRect() ?? { left: 0, right: innerWidth, bottom: document.querySelector('#mobileBar')?.getClientRects()[0]?.top ?? innerHeight - 4 };
 const floor = () => Math.min(innerHeight, box().bottom) - SIZE + 6;
 const clampX = (v, w = size) => Math.max(box().left, Math.min(box().right - w, v));
@@ -42,7 +42,7 @@ function next(now) {
 function enter() {
   const open = [...document.querySelectorAll('dialog[open]')];
   const top = document.activeElement?.closest('dialog[open]') || open.at(-1);
-  const welcome = !top || top.matches('#profileDialog, #albumsDialog') || [...top.querySelectorAll(SPOTS)].some((n) => n !== el);
+  const welcome = !top || [...top.querySelectorAll(SPOTS)].some((n) => n !== el);
   const nextRoom = welcome ? top || null : null;
   if (nextRoom !== room) {
     room = nextRoom;
@@ -117,7 +117,7 @@ function step(now) {
     y = hop.y + (to.y - hop.y) * k - Math.sin(Math.PI * k) * 60;
     if (k === 1) { hop = null; jump(el); }
     el.dataset.walk = '0';
-  } else if (Math.abs(to.y - y) > 14) {
+  } else if (Math.abs(to.y - y) > 14 && (perch || field || Math.abs(to.y - y) > 90)) {
     hop = { x, y, at: now };
   } else {
     y = to.y;
@@ -184,5 +184,8 @@ export function start() {
     if (e.target.closest('.loveBtn, .saveBtn')) jump(el);
     else if (e.target.closest('#mobileUpload, #fab')) { perch = plus() || null; jump(el); }
   }, true);
+  addEventListener('scroll', () => {
+    if (perch?.matches(SPOTS)) { perch = null; target = x; rest = performance.now() + 9000; }
+  }, { passive: true, capture: true });
   requestAnimationFrame((now) => { last = now; step(now); });
 }

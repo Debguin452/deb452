@@ -39,7 +39,7 @@ const mobileFriends = $('#mobileFriends');
 const mobileAlbums = $('#mobileAlbums');
 const friendsSection = $('#friendsSection');
 const friendsList = $('#friendsList');
-const profileDialog = $('#profileDialog');
+const profileView = $('#profileView');
 const profileGrid = $('#profileGrid');
 const profileAlbums = $('#profileAlbums');
 const profileTabs = $('#profileTabs');
@@ -55,11 +55,6 @@ let cursor = null;
 let me = null;
 let generation = 0;
 let loading = false;
-
-// Reshuffles the feed's small "discovery" jitter once per app-open (see
-// functions/api/photos.js) — scrolling keeps the order stable, but coming
-// back and opening the app again deals a fresh order.
-const feedSeed = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 // --- theme: an explicit light/dark choice overrides the OS preference,
 // applied immediately (before login even resolves) and persisted locally,
@@ -204,7 +199,12 @@ function enterApp() {
   try { greeted = !!sessionStorage.getItem('ourphoto-greeted'); sessionStorage.setItem('ourphoto-greeted', '1'); } catch {}
   if (!greeted) toast(`hey ${me}, welcome back`, 4000, 'welcoming');
   loadStorage();
-  loadMore(true);
+  history.scrollRestoration = 'manual';
+  let touched = false;
+  addEventListener('pointerdown', () => { touched = true; }, { once: true });
+  const settle = () => { if (!touched && currentView === 'feed') window.scrollTo(0, firstPostTop()); };
+  Promise.resolve(loadMore(true)).then(() => requestAnimationFrame(settle));
+  settle();
   loadMemories();
   initNotifications();
   handleDeepLink();
@@ -271,27 +271,50 @@ composeDialog.addEventListener('close', () => {
   uploadQueue.forEach((q) => URL.revokeObjectURL(q.objectUrl));
   uploadQueue = [];
   renderUploadQueue();
-  composeTargetAlbum = null;
-  $('#composeTargetNote').hidden = true;
 });
-// Set by the album detail view's "add post" button; when present, every
-// post made in this compose session also gets filed into that album.
-let composeTargetAlbum = null;
-function showAppView(view) {
+// One router for every screen: feed, friends, profile and albums are all sections of the page.
+let currentView = 'feed';
+let feedScroll = null;
+const headerHeight = () => document.querySelector('header')?.offsetHeight || 0;
+// the feed opens on the first post; storage and memories sit just above, a scroll away
+const firstPostTop = () => Math.max(0, feed.getBoundingClientRect().top + scrollY - headerHeight());
+
+function renderView(view) {
+  const from = currentView;
+  currentView = view;
+  if (from === 'feed' && view !== 'feed') feedScroll = scrollY;
+  if (from === 'profile' && view !== 'profile') leaveProfile();
+  if (from === 'albums' && view !== 'albums') leaveAlbums();
   const onFeed = view === 'feed';
   memoriesSection.hidden = !onFeed || !!filter.month || !hasMemories;
   $('#feedToolbar').hidden = !onFeed;
   feed.hidden = !onFeed;
   $('#feedLoadingMore').hidden = true;
   $('#feedSentinel').hidden = !onFeed;
-  friendsSection.hidden = onFeed;
+  friendsSection.hidden = view !== 'friends';
+  profileView.hidden = view !== 'profile';
+  albumsView.hidden = view !== 'albums';
   fab.hidden = !onFeed;
-  mobileHome.setAttribute('aria-current', onFeed ? 'page' : 'false');
-  mobileFriends.setAttribute('aria-current', onFeed ? 'false' : 'page');
-  if (!onFeed && history.state?.view !== 'friends') history.pushState({ view: 'friends' }, '');
-  else if (onFeed && history.state?.view === 'friends') history.back();
-  if (!onFeed) loadFriends();
-  else window.scrollTo({ top: 0, behavior: 'smooth' });
+  const mine = view !== 'profile' || history.state?.arg === me;
+  for (const [button, name] of [[mobileHome, 'feed'], [mobileFriends, 'friends'], [mobileAlbums, 'albums'], [mobileProfile, 'profile']]) {
+    const on = name === view && mine;
+    button.setAttribute('aria-current', on ? 'page' : 'false');
+    button.classList.toggle('picked', on);
+  }
+  if (from !== view) window.scrollTo(0, onFeed ? feedScroll ?? firstPostTop() : 0);
+}
+
+function showAppView(view, arg = null) {
+  const state = history.state;
+  if (view === 'feed') {
+    if (currentView === 'feed') window.scrollTo({ top: firstPostTop(), behavior: 'smooth' });
+    else renderView('feed');
+    if (state?.depth) history.go(-state.depth);
+    return;
+  }
+  if (state?.view !== view || state?.arg !== arg) history.pushState({ view, arg, depth: (state?.depth || 0) + 1 }, '');
+  renderView(view);
+  if (view === 'friends') loadFriends();
 }
 
 mobileHome.addEventListener('click', () => showAppView('feed'));
@@ -385,7 +408,7 @@ function showProfileSkeletons(count = 9) {
 }
 
 function openProfile(user) {
-  profileDialog.showModal();
+  showAppView('profile', user);
   const initial = $('#profileInitial');
   initial.textContent = user.charAt(0);
   $('#profileName').textContent = user;
@@ -573,8 +596,7 @@ async function loadProfilePage(first = false) {
   }
 }
 
-$('#profileClose').addEventListener('click', () => profileDialog.close());
-profileDialog.addEventListener('close', () => {
+function leaveProfile() {
   exitSelection();
   profileGrid.innerHTML = '';
   profileAlbums.innerHTML = '';
@@ -582,7 +604,7 @@ profileDialog.addEventListener('close', () => {
   closeArchived();
   profileState = null;
   $('#profilePostCount').textContent = '';
-});
+}
 
 // --- saved collections (Favorites + any named collections) ---
 // Shown inline inside the profile dialog's "favorites" tab (see
@@ -701,7 +723,7 @@ function hideProfilePanes() {
 }
 
 async function selectProfileTab(tab) {
-  if (tab === 'settings') { profileDialog.close(); openSettings(); return; }
+  if (tab === 'settings') { openSettings(); return; }
   profileTabs.querySelectorAll('.profileTab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === tab)));
   exitSelection();
   hideProfilePanes();
@@ -756,7 +778,7 @@ async function loadProfileAlbums(user) {
       const album = mine.find((a) => a.id === Number(card.dataset.id));
       if (!album) return;
       albumsOwnerFilter = user;
-      albumsDialog.showModal();
+      showAppView('albums');
       openAlbumDetail(album);
     });
   });
@@ -1198,7 +1220,7 @@ $('#newAlbumPickerForm').addEventListener('submit', async (e) => {
 });
 
 // --- albums: browse everyone's albums, drill into one, manage your own ---
-const albumsDialog = $('#albumsDialog');
+const albumsView = $('#albumsView');
 const albumsList = $('#albumsList');
 const albumGrid = $('#albumGrid');
 let albumsCache = [];
@@ -1209,7 +1231,7 @@ albumsBtn.addEventListener('click', () => openAlbums());
 
 async function openAlbums(ownerFilter = null) {
   albumsOwnerFilter = ownerFilter;
-  albumsDialog.showModal();
+  showAppView('albums');
   showAlbumsList();
   await loadAlbumsList();
 }
@@ -1220,7 +1242,6 @@ function showAlbumsList() {
   $('#albumsBack').hidden = true;
   $('#newAlbumForm').hidden = false;
   albumsList.hidden = false;
-  $('#albumDetailActions').hidden = true;
   $('#albumOwnerActions').hidden = true;
   albumGrid.hidden = true;
   albumGrid.innerHTML = '';
@@ -1263,7 +1284,6 @@ async function openAlbumDetail(album) {
   $('#newAlbumForm').hidden = true;
   albumsList.hidden = true;
   albumGrid.hidden = false;
-  $('#albumDetailActions').hidden = !me;
   $('#albumOwnerActions').hidden = album.owner !== me;
   await loadAlbumDetailPage(true);
 }
@@ -1321,20 +1341,7 @@ async function loadAlbumDetailPage(first = false) {
 }
 
 $('#albumsBack').addEventListener('click', () => showAlbumsList());
-$('#albumsClose').addEventListener('click', () => albumsDialog.close());
-albumsDialog.addEventListener('close', () => { albumsOwnerFilter = null; showAlbumsList(); albumsList.innerHTML = ''; });
-
-// "add post" inside an open album: posts normally, then files the result
-// straight into this album, so the user never has to hop over to the
-// save-to picker afterward.
-$('#albumUpload').addEventListener('click', () => {
-  if (!albumDetailState) return;
-  composeTargetAlbum = albumDetailState.album;
-  const note = $('#composeTargetNote');
-  note.hidden = false;
-  note.textContent = `adding to \u201c${albumDetailState.album.name}\u201d`;
-  composeDialog.showModal();
-});
+function leaveAlbums() { albumsOwnerFilter = null; showAlbumsList(); albumsList.innerHTML = ''; }
 
 $('#newAlbumForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -1566,7 +1573,6 @@ async function loadMore(first = false) {
   const url = new URL('/api/photos', location.origin);
   if (cursor) url.searchParams.set('cursor', cursor);
   if (filter.month) url.searchParams.set('month', filter.month);
-  if (!filter.month) url.searchParams.set('seed', feedSeed);
 
   let data = null;
   let failure = null;
@@ -1924,7 +1930,7 @@ async function toggleLove(id, btn) {
   const was = btn.getAttribute('aria-pressed') === 'true';
   const count = Number(btn.querySelector('.loveCount').textContent) || 0;
   setLove(btn, !was, Math.max(0, count + (was ? -1 : 1)));
-  if (!was) { burstHeart(btn.closest('.post')?.querySelector('.postMedia')); pluck(); }
+  if (!was) { burstHeart(btn); pluck(); }
   btn.disabled = true;
   try {
     const r = await fetch(`/api/media/${id}/love`, { method: 'POST' });
@@ -1945,34 +1951,19 @@ function loveOnDoubleTap(id, btn, media) {
   else toggleLove(id, btn);
 }
 
-function burstHeart(media) {
-  if (!media || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const rise = media.clientHeight / 2;
-  const heart = (size) => {
-    const el = document.createElement('span');
-    el.className = 'loveFly';
-    el.textContent = '\u2665';
-    el.style.fontSize = `${size}rem`;
-    media.append(el);
-    return el;
-  };
-  const at = (x, y, scale) => `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${scale})`;
-  const lead = heart(1.6);
-  lead.animate([
-    { transform: at(0, 0, .5), opacity: 0 },
-    { transform: at(0, -rise * .3, 1), opacity: 1, offset: .2 },
-    { transform: at(0, -rise, 1.2), opacity: 1, offset: .75 },
-    { transform: at(0, -rise, 3.2), opacity: 0 },
-  ], { duration: 850, easing: 'cubic-bezier(.25,.8,.3,1)', fill: 'both' }).onfinish = () => lead.remove();
-  for (let i = 0; i < 10; i++) {
-    const spark = heart(1 + (i % 3) * .3);
-    const angle = i / 10 * Math.PI * 2;
-    const reach = 60 + (i % 2) * 35;
+function burstHeart(button) {
+  if (!button || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (let i = 0; i < 8; i++) {
+    const spark = document.createElement('span');
+    spark.className = 'loveFly';
+    spark.textContent = '\u2665';
+    button.append(spark);
+    const angle = i / 8 * Math.PI * 2, reach = i % 2 ? 26 : 38;
     spark.animate([
-      { transform: at(0, -rise, .3), opacity: 0 },
-      { opacity: 1, offset: .15 },
-      { transform: at(Math.cos(angle) * reach, -rise + Math.sin(angle) * reach + 18, 1), opacity: 0 },
-    ], { duration: 650, delay: 640, easing: 'cubic-bezier(.15,.8,.3,1)', fill: 'both' }).onfinish = () => spark.remove();
+      { transform: 'translate(-50%, -50%) scale(.3)', opacity: 1 },
+      { transform: `translate(calc(-50% + ${Math.cos(angle) * reach}px), calc(-50% + ${Math.sin(angle) * reach}px)) scale(1)`, opacity: 1, offset: .6 },
+      { transform: `translate(calc(-50% + ${Math.cos(angle) * reach * 1.25}px), calc(-50% + ${Math.sin(angle) * reach * 1.25}px)) scale(.2)`, opacity: 0 },
+    ], { duration: 550, easing: 'cubic-bezier(.2,.8,.3,1)' }).onfinish = () => spark.remove();
   }
 }
 
@@ -2487,20 +2478,15 @@ drop.addEventListener('drop', (e) => {
 composePostBtn.addEventListener('click', async () => {
   composePostBtn.disabled = true;
   const queued = uploadQueue;
-  const targetAlbumId = composeTargetAlbum?.id ?? null;
   uploadQueue = [];
   renderUploadQueue();
   for (const q of queued) {
-    await handleFile(q.file, q.caption, targetAlbumId);
+    await handleFile(q.file, q.caption);
     URL.revokeObjectURL(q.objectUrl);
   }
   composePostBtn.disabled = false;
   composeDialog.close();
-  if (targetAlbumId && albumDetailState?.album.id === targetAlbumId) {
-    await loadAlbumDetailPage(true);
-  } else {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 
 async function sha256Hex(bytes) {
@@ -2697,7 +2683,7 @@ async function uploadThumb(mediaId, blob) {
   }).catch(() => {}); // best-effort: a missing thumbnail falls back to the full image client-side
 }
 
-async function handleFile(file, rawCaption = '', targetAlbumId = null) {
+async function handleFile(file, rawCaption = '') {
   const bar = $('#uploadProgress');
   const stage = $('#uploadStage');
   const err = $('#uploadError');
@@ -2780,17 +2766,6 @@ async function handleFile(file, rawCaption = '', targetAlbumId = null) {
       // upload, and no thumbnail to send either (it's served from the
       // original post automatically).
       bar.value = 100;
-    }
-
-    if (targetAlbumId) {
-      stage.textContent = 'filing it into the album\u2026';
-      try {
-        await fetch(`/api/albums/${targetAlbumId}/posts`, {
-          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mediaIds: [mediaId] }),
-        });
-      } catch {
-        toast('posted, but couldn\u2019t add it to the album \u2014 try saving it there manually');
-      }
     }
 
     clearTransient();
@@ -3035,27 +3010,6 @@ toastEl.addEventListener('pointerup', (e) => {
   swipeFrom = null;
 });
 
-$('#mobileBar').addEventListener('click', (e) => {
-  const button = e.target.closest('button');
-  if (!button || button.id === 'mobileUpload') return;
-  for (const other of $('#mobileBar').querySelectorAll('button')) other.classList.toggle('picked', other === button);
-});
-
-const dockable = [$('#profileDialog'), $('#albumsDialog')];
-const bar = $('#mobileBar');
-const dockWatch = new MutationObserver((changes) => {
-  const opened = changes.map((c) => c.target).find((d) => d.open);
-  const host = opened || dockable.find((d) => d.open) || document.body;
-  if (bar.parentElement !== host) host.append(bar);
-  if (host === document.body) for (const b of bar.querySelectorAll('button')) b.classList.remove('picked');
-});
-for (const d of dockable) dockWatch.observe(d, { attributeFilter: ['open'] });
-bar.addEventListener('click', (e) => {
-  const button = e.target.closest('button');
-  if (!button || button.id === 'mobileUpload' || button.id === 'mobileInvite') return;
-  for (const d of dockable) if (d.open) d.close();
-}, true);
-
 $('#monthPickerLabel').addEventListener('click', (e) => {
   const input = $('#monthPicker');
   if (!input.showPicker) return;
@@ -3063,15 +3017,14 @@ $('#monthPickerLabel').addEventListener('click', (e) => {
   try { input.showPicker(); } catch { input.focus(); }
 });
 
-const goHome = () => {
-  for (const d of dockable) if (d.open) d.close();
-  showAppView('feed');
-};
-for (const d of dockable) d.addEventListener('cancel', (e) => {
-  const up = $('#albumsBack');
-  if (d.id === 'albumsDialog' && !up.hidden) { e.preventDefault(); up.click(); } else goHome();
+window.addEventListener('popstate', () => {
+  if (app.hidden) return;
+  const { view = 'feed', arg } = history.state || {};
+  if (view === 'profile') openProfile(arg);
+  else if (view === 'albums') openAlbums(albumsOwnerFilter);
+  else if (view === 'friends') showAppView('friends');
+  else if (currentView !== 'feed') renderView('feed');
 });
-window.addEventListener('popstate', () => { if (!friendsSection.hidden) goHome(); });
 
 let pinch = null, pinchedAt = 0;
 const spread = (t) => ({

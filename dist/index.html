@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>OurPhoto</title>
+<meta name="description" content="A private photo and video wall for friends, with a penguin named Pip.">
+<meta name="theme-color" content="#deb452">
+<link rel="canonical" href="https://ourphoto.pages.dev/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OurPhoto">
+<meta property="og:title" content="OurPhoto">
+<meta property="og:description" content="A private photo and video wall for friends.">
+<meta property="og:url" content="https://ourphoto.pages.dev/">
+<meta property="og:image" content="https://ourphoto.pages.dev/icons/icon-512.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="OurPhoto">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="preload" href="/fonts/eb-garamond.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/eb-garamond-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-volume-off" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4zM22 9l-6 6M16 9l6 6"/></symbol>
+    <symbol id="i-volume-on" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM15 10l6-3v10l-6-3z"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9zM10 20a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M7.5 7.5L12 3l4.5 4.5M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/></symbol>
+    <symbol id="i-logo" viewBox="0 0 96 96"><image href="/icons/icon-192.png" width="96" height="96"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.4s-7.6-4.6-9.4-9.3C1.5 7.9 3.5 5 6.7 5c2 0 3.5 1.1 5.3 3.1C13.8 6.1 15.3 5 17.3 5c3.2 0 5.2 2.9 4.1 6.1-1.8 4.7-9.4 9.3-9.4 9.3z"/></symbol>
+    <symbol id="i-comment" viewBox="0 0 24 24"><path d="M21 11.8a8.2 8.2 0 0 1-11.7 7.4L4 20.6l1.4-4.8A8.2 8.2 0 1 1 21 11.8z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8.2a.8.8 0 0 1-.8.8H15v-6H9v6H4.8a.8.8 0 0 1-.8-.8z"/></symbol>
+    <symbol id="i-user-plus" viewBox="0 0 24 24"><path d="M15 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19 8v6M16 11h6"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/></symbol>
+    <symbol id="i-login" viewBox="0 0 24 24"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 8l4 4-4 4M14 12H4"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM9 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM20 16l-5-5-9 9"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15.5-6.3L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.5 6.3L3 16M3 21v-5h5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3L10 14M21 3l-6.5 18-3.5-7.5L3.5 10z"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><path d="M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4 10h16M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1V7M18 7l-.8 12.6a1 1 0 0 1-1 .9H7.8a1 1 0 0 1-1-.9L6 7M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.8" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L18.5 9.5a1.5 1.5 0 0 0 0-2.1l-1.9-1.9a1.5 1.5 0 0 0-2.1 0L4 15v5zM13 6.5L17.5 11"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h10v10H9z"/><path d="M5 15V6a1 1 0 0 1 1-1h9"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 4v12M8 8l4-4 4 4M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="i-friends" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1"/><circle cx="17" cy="8" r="2.4"/><path d="M16 11.2a4.5 4.5 0 0 1 4.5 4.5v.3"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4.5L5 20V5a1 1 0 0 1 1-1z"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><path d="M3 7h18M4 7v12a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M2 4h20v3H2zM10 12h4"/></symbol>
+    <symbol id="i-album" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM8 3v18M16 3v18"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20v-.5A5.5 5.5 0 0 1 9.5 14h5a5.5 5.5 0 0 1 5.5 5.5v.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1h-.2a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 7.5a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.6v-.2a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.6 1h.2a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.6 1z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+  </defs>
+</svg>
+
+<header>
+  <h1><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg><span>OurPhoto</span></h1>
+  <output id="status" aria-live="polite"></output>
+  <button id="notifyBtn" type="button" class="ghost iconOnly" aria-label="notifications" hidden><svg class="ico"><use href="#i-bell"/></svg></button>
+  <button id="signInNav" type="button" class="ghost"><svg class="ico"><use href="#i-login"/></svg><span>sign in</span></button>
+  <button id="friendsBtn" type="button" class="ghost" hidden><svg class="ico"><use href="#i-friends"/></svg><span>friends</span></button>
+  <button id="albumsBtn" type="button" class="ghost" hidden><svg class="ico"><use href="#i-album"/></svg><span>albums</span></button>
+  <button id="inviteBtn" type="button" class="ghost" hidden><svg class="ico"><use href="#i-user-plus"/></svg><span>invite a friend</span></button>
+  <button id="profileBtn" type="button" class="ghost" hidden><svg class="ico"><use href="#i-user"/></svg><span>profile</span></button>
+</header>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<div id="offlineBar" role="status" hidden><span class="offlinePip" data-pip="sad"></span><span>You’re offline. Pip is waiting for the internet to come back.</span></div>
+
+<section id="landing" hidden>
+  <div class="hero">
+    <p class="pipSays">hi, my name is Pip!</p>
+    <div class="mascot" data-pip="welcoming"></div>
+    <h2>a private wall, for us.</h2>
+    <p>Friends sign in to see and add photos &amp; videos. Everyone's welcome to leave a note below.</p>
+    <output id="pulse" aria-live="polite">loading stats…</output>
+    <button id="heroSignIn" type="button" class="primary"><svg class="ico"><use href="#i-login"/></svg><span>sign in</span></button>
+  </div>
+
+  <search id="guestbookWrap">
+    <h3>guestbook</h3>
+    <form id="guestbookForm">
+      <input name="name" maxlength="32" placeholder="your name" required>
+      <input name="message" maxlength="140" placeholder="say something nice" required>
+      <button type="submit" class="primary"><svg class="ico"><use href="#i-send"/></svg><span>sign it</span></button>
+    </form>
+    <p id="guestbookError" role="alert"></p>
+    <ul id="guestbookList" aria-busy="true"></ul>
+  </search>
+</section>
+
+<dialog id="loginDialog">
+  <div class="mascot small" data-pip="happy"></div>
+  <form id="loginForm" method="dialog">
+    <h2>sign in</h2>
+    <p>
+      <label for="u">username</label>
+      <input id="u" name="username" autocomplete="username" required minlength="3" maxlength="32">
+    </p>
+    <p>
+      <label for="p">password</label>
+      <input id="p" name="password" type="password" autocomplete="current-password" required minlength="8">
+    </p>
+    <p id="loginError" role="alert"></p>
+    <menu>
+      <button id="loginSubmit" type="submit" value="login">enter</button>
+      <button id="showRegister" type="button" value="register" class="ghost">need an invite account?</button>
+    </menu>
+  </form>
+</dialog>
+
+<dialog id="registerDialog">
+  <form id="registerForm" method="dialog">
+    <h2>join with invite code</h2>
+    <p>
+      <label for="ru">username</label>
+      <input id="ru" name="username" required minlength="3" maxlength="32" pattern="[a-zA-Z0-9_\-]+">
+    </p>
+    <p>
+      <label for="rp">password</label>
+      <input id="rp" name="password" type="password" required minlength="8">
+    </p>
+    <p>
+      <label for="ri">invite code</label>
+      <input id="ri" name="invite" required>
+    </p>
+    <p id="registerError" role="alert"></p>
+    <menu>
+      <button type="submit" value="register">create account</button>
+      <button id="backToLogin" type="button" class="ghost">back</button>
+    </menu>
+  </form>
+</dialog>
+
+<main id="app" hidden>
+
+  <section id="memories" hidden aria-label="on this day">
+    <h3><svg class="ico"><use href="#i-sparkle"/></svg>on this day</h3>
+    <div id="memoriesReel"></div>
+  </section>
+
+  <search id="feedToolbar">
+    <label id="monthPickerLabel">
+      <svg class="ico"><use href="#i-calendar"/></svg>
+      <input id="monthPicker" type="month" aria-label="jump to a month">
+    </label>
+    <div id="storageMeter" hidden><meter id="storageBar" min="0" max="100"></meter><p id="storageText"></p></div>
+  </search>
+
+  <section id="feed" aria-busy="true"></section>
+
+  <p id="feedLoadingMore" hidden><span class="spinner" role="status" aria-label="loading more"></span></p>
+  <div id="feedSentinel" aria-hidden="true"></div>
+
+  <section id="friendsSection" hidden aria-label="friends">
+    <div class="friendsHead"><h2>friends</h2><div class="friendsPip" id="friendsPip" data-pip="thinking"></div></div>
+    <ul id="friendsList" aria-busy="true"></ul>
+  </section>
+
+  <button id="fab" type="button" aria-label="add a photo or video"><svg class="ico"><use href="#i-plus"/></svg></button>
+
+</main>
+
+<dialog id="profileDialog">
+  <button id="profileClose" type="button" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
+  <header id="profileHead">
+    <data id="profileInitial"></data>
+    <h2 id="profileName"></h2>
+    <p id="profilePostCount"></p>
+    <div class="profilePip" id="profilePip" data-pip="thinking"></div>
+  </header>
+  <nav id="profileTabs" hidden>
+    <button type="button" class="profileTab" data-tab="posts" aria-selected="true"><span>posts</span></button>
+    <button type="button" class="profileTab" data-tab="favorites" aria-selected="false"><svg class="ico"><use href="#i-bookmark"/></svg><span>favorites</span></button>
+    <button type="button" class="profileTab" data-tab="albums" aria-selected="false"><svg class="ico"><use href="#i-album"/></svg><span>albums</span></button>
+    <button type="button" class="profileTab" data-tab="archived" aria-selected="false"><svg class="ico"><use href="#i-archive"/></svg><span>archived</span></button>
+    <button type="button" class="profileTab" data-tab="settings" aria-selected="false" aria-label="settings"><svg class="ico"><use href="#i-gear"/></svg></button>
+  </nav>
+  <div id="profilePostsToolbar" hidden>
+    <button id="profileSelectBtn" type="button" class="ghost">select</button>
+  </div>
+  <div id="profileGrid" aria-busy="true"></div>
+  <p id="profileLoadingMore" hidden><span class="spinner" role="status" aria-label="loading more"></span></p>
+  <div id="profileSentinel" aria-hidden="true"></div>
+  <div id="profileAlbums" hidden aria-busy="true"></div>
+  <div id="savedTabs" role="tablist" hidden></div>
+  <div id="savedGrid" aria-busy="true" hidden></div>
+  <p id="savedLoadingMore" hidden><span class="spinner" role="status" aria-label="loading more"></span></p>
+  <div id="savedSentinel" aria-hidden="true"></div>
+  <div id="archivedGrid" aria-busy="true" hidden></div>
+  <p id="archivedLoadingMore" hidden><span class="spinner" role="status" aria-label="loading more"></span></p>
+  <div id="archivedSentinel" aria-hidden="true"></div>
+  <div id="profileSelectionBar" hidden>
+    <span id="profileSelectionCount">tap posts to select</span>
+    <button type="button" class="selectAction" id="selectAddAlbum"><svg class="ico"><use href="#i-album"/></svg><span>add to album</span></button>
+    <button type="button" class="selectAction" id="selectArchive"><svg class="ico"><use href="#i-archive"/></svg><span>archive</span></button>
+    <button type="button" class="selectAction danger" id="selectDelete"><svg class="ico"><use href="#i-trash"/></svg><span>delete</span></button>
+    <button type="button" class="ghost" id="selectCancel">cancel</button>
+  </div>
+</dialog>
+
+<dialog id="settingsDialog">
+  <button id="settingsClose" type="button" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
+  <header><h2>settings</h2></header>
+  <section class="settingsSection">
+    <h3>username</h3>
+    <form id="usernameForm">
+      <input id="newUsername" maxlength="32" placeholder="new username" autocomplete="off">
+      <button type="submit" class="primary">save</button>
+    </form>
+    <p id="usernameError" role="alert"></p>
+  </section>
+  <section class="settingsSection">
+    <h3>appearance</h3>
+    <div id="themeToggle" role="group" aria-label="theme">
+      <button type="button" class="themeOpt" data-theme="system">auto</button>
+      <button type="button" class="themeOpt" data-theme="light">light</button>
+      <button type="button" class="themeOpt" data-theme="dark">dark</button>
+    </div>
+  </section>
+  <section class="settingsSection">
+    <button id="settingsLogout" type="button" class="ghost danger"><svg class="ico"><use href="#i-logout"/></svg><span>log out</span></button>
+  </section>
+</dialog>
+
+<dialog id="bulkAlbumDialog">
+  <button id="bulkAlbumClose" type="button" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
+  <header><h2 id="bulkAlbumTitle">add to album</h2></header>
+  <ul id="bulkAlbumList"></ul>
+  <form id="bulkNewAlbumForm">
+    <input id="bulkNewAlbumName" maxlength="80" placeholder="new album name">
+    <button type="submit">create &amp; add</button>
+  </form>
+  <p id="bulkAlbumError" role="alert"></p>
+</dialog>
+
+<dialog id="notifyDialog">
+  <form method="dialog" id="notifyForm">
+    <div class="notifyPip" id="notifyPip" data-pip="welcoming"></div>
+    <h2>notifications</h2>
+    <p id="notifyStatus" role="status">checking this device…</p>
+    <p><button type="button" id="notifyToggle" class="primary" hidden></button></p>
+    <fieldset id="notifyPrefs" hidden>
+      <legend>tell me about</legend>
+      <label class="check"><input type="checkbox" id="prefPosts"> new posts from friends</label>
+      <label class="check"><input type="checkbox" id="prefLikes"> loves on my posts</label>
+      <label class="check"><input type="checkbox" id="prefComments"> comments on my posts</label>
+    </fieldset>
+    <p id="notifyError" role="alert"></p>
+    <menu>
+      <button type="button" id="notifyTest" class="ghost" hidden>send a test</button>
+      <button type="button" id="notifyClose" class="ghost">close</button>
+    </menu>
+  </form>
+</dialog>
+
+<dialog id="composeDialog">
+  <form id="uploadForm">
+    <div class="uploadPip" id="uploadPip" data-pip="happy"></div>
+    <h2>new post</h2>
+    <p id="composeTargetNote" hidden></p>
+    <label for="file" id="dropLabel">
+      <svg class="ico big"><use href="#i-upload"/></svg>
+      <span>drop or choose photos / videos</span>
+      <small>up to 300MB, nothing re-encoded</small>
+      <input id="file" type="file" accept="image/*,video/*" multiple>
+    </label>
+    <ul id="uploadQueue" hidden></ul>
+    <progress id="uploadProgress" max="100" value="0" hidden></progress>
+    <output id="uploadStage" hidden></output>
+    <p id="uploadError" role="alert"></p>
+    <menu>
+      <button id="composeClose" type="button" class="ghost">close</button>
+      <button id="composePost" type="button" class="primary" hidden>post</button>
+    </menu>
+  </form>
+</dialog>
+
+<template id="postTemplate">
+  <article class="post">
+    <header class="postHead">
+      <data class="who"></data>
+      <time class="when"></time>
+      <div class="postMenu" hidden>
+        <button class="menuToggle" type="button" aria-haspopup="true" aria-expanded="false" aria-label="post options">
+          <svg class="ico"><use href="#i-more"/></svg>
+        </button>
+        <div class="menuPanel" role="menu" hidden>
+          <button type="button" class="menuItem menuEdit" role="menuitem">
+            <svg class="ico"><use href="#i-edit"/></svg><span>edit caption</span>
+          </button>
+          <button type="button" class="menuItem menuArchive" role="menuitem">
+            <svg class="ico"><use href="#i-archive"/></svg><span>archive</span>
+          </button>
+          <button type="button" class="menuItem menuDelete" role="menuitem">
+            <svg class="ico"><use href="#i-trash"/></svg><span>delete post</span>
+          </button>
+        </div>
+      </div>
+    </header>
+    <div class="mediaFrame">
+      <button class="postMedia loading" type="button" aria-label="open">
+        <img decoding="async" alt="">
+        <video muted loop playsinline preload="metadata" hidden></video>
+        <span class="mediaFail">
+          <svg class="ico big"><use href="#i-image"/></svg>
+          <b>couldn't load this one</b>
+          <i><svg class="ico"><use href="#i-retry"/></svg>tap to retry</i>
+        </span>
+      </button>
+      <button class="soundBadge" type="button" aria-pressed="false" aria-label="turn sound on for all videos" hidden>
+        <svg class="ico icoMuted"><use href="#i-volume-off"/></svg>
+        <svg class="ico icoLoud"><use href="#i-volume-on"/></svg>
+      </button>
+    </div>
+    <div class="postActions">
+      <button class="loveBtn" type="button" aria-pressed="false" aria-label="love">
+        <svg class="ico heart"><use href="#i-heart"/></svg>
+        <output class="loveCount">0</output>
+      </button>
+      <button class="commentToggle" type="button" aria-label="comments">
+        <svg class="ico"><use href="#i-comment"/></svg>
+        <output class="commentCount">0</output>
+      </button>
+      <button class="saveBtn" type="button" aria-pressed="false" aria-label="save post — hold for more options">
+        <svg class="ico"><use href="#i-bookmark"/></svg>
+      </button>
+      <button class="shareBtn" type="button" aria-label="share this post"><svg class="ico"><use href="#i-share"/></svg></button>
+    </div>
+    <p class="caption"></p>
+    <p class="mediaDetails" hidden></p>
+    <section class="commentSection" hidden>
+      <ul class="commentList"></ul>
+      <form class="commentForm">
+        <input type="text" maxlength="500" placeholder="add a comment…" required>
+        <button type="submit" class="primary" aria-label="post comment"><svg class="ico"><use href="#i-send"/></svg></button>
+      </form>
+    </section>
+  </article>
+</template>
+
+<dialog id="inviteDialog">
+  <button id="inviteClose" type="button" class="ghost" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
+  <h2>invite a friend</h2>
+  <p>anyone with this link can join the wall.</p>
+  <p class="inviteLinkRow">
+    <span id="inviteSpinner" class="spinner" role="status" aria-label="loading invite link"></span>
+    <input id="inviteLinkField" type="text" readonly aria-label="invite link" hidden>
+    <button id="inviteCopy" type="button" class="primary" hidden><svg class="ico"><use href="#i-copy"/></svg><span>copy</span></button>
+  </p>
+  <button id="inviteShare" type="button" class="ghost" hidden><svg class="ico"><use href="#i-share"/></svg><span>share…</span></button>
+</dialog>
+
+<dialog id="confirmDialog" class="confirmDialog">
+  <h2 id="confirmTitle"></h2>
+  <p id="confirmMessage"></p>
+  <div class="confirmActions">
+    <button id="confirmCancel" type="button" class="ghost"></button>
+    <button id="confirmOk" type="button" class="primary"></button>
+  </div>
+</dialog>
+
+<dialog id="linkDialog">
+  <button id="linkClose" type="button" class="ghost" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
+  <h2>copy this link</h2>
+  <p class="inviteLinkRow">
+    <input id="linkField" type="text" readonly aria-label="link">
+    <button id="linkCopy" type="button" class="primary"><svg class="ico"><use href="#i-copy"/></svg><span>copy</span></button>
+  </p>
+</dialog>
+
+<dialog id="viewer">
+  <button id="viewerClose" type="button" autofocus aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
+  <div id="viewerBody"></div>
+</dialog>
+
+<dialog id="postViewer">
+  <button id="postViewerClose" type="button" autofocus aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
+  <button id="postViewerPrev" type="button" class="postViewerNav prev" aria-label="previous post"><svg class="ico"><use href="#i-chevron-left"/></svg></button>
+  <button id="postViewerNext" type="button" class="postViewerNav next" aria-label="next post"><svg class="ico"><use href="#i-chevron-right"/></svg></button>
+  <div id="postViewerBody"></div>
+</dialog>
+
+
+<dialog id="collectionsPicker">
+  <button id="collectionsPickerClose" type="button" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
+  <h2>save to…</h2>
+  <h3>collections</h3>
+  <ul id="collectionsPickerList" aria-busy="true"></ul>
+  <form id="newCollectionForm">
+    <input id="newCollectionName" maxlength="60" placeholder="new collection name" required>
+    <button type="submit" class="primary" aria-label="create collection"><svg class="ico"><use href="#i-plus"/></svg></button>
+  </form>
+  <p id="newCollectionError" role="alert"></p>
+  <h3>albums</h3>
+  <ul id="albumsPickerList" aria-busy="true"></ul>
+  <form id="newAlbumPickerForm">
+    <input id="newAlbumPickerName" maxlength="80" placeholder="new album name" required>
+    <button type="submit" class="primary" aria-label="create album"><svg class="ico"><use href="#i-plus"/></svg></button>
+  </form>
+  <p id="newAlbumPickerError" role="alert"></p>
+</dialog>
+
+<dialog id="albumsDialog">
+  <button id="albumsClose" type="button" aria-label="close"><svg class="ico"><use href="#i-close"/></svg></button>
+  <button id="albumsBack" type="button" aria-label="back to all albums" hidden><svg class="ico"><use href="#i-chevron-left"/></svg></button>
+  <header id="albumsHead">
+    <h2 id="albumsTitle">albums</h2>
+  </header>
+  <form id="newAlbumForm">
+    <input id="newAlbumName" maxlength="80" placeholder="new album name" required>
+    <button type="submit" class="primary" aria-label="create album"><svg class="ico"><use href="#i-plus"/></svg></button>
+  </form>
+  <p id="newAlbumError" role="alert"></p>
+  <div id="albumsList" aria-busy="true"></div>
+  <div id="albumDetailActions" hidden>
+    <button id="albumUpload" type="button" class="ghost"><svg class="ico"><use href="#i-plus"/></svg><span>add post</span></button>
+  </div>
+  <div id="albumOwnerActions" hidden>
+    <button id="albumRename" type="button" class="ghost"><svg class="ico"><use href="#i-edit"/></svg><span>rename</span></button>
+    <button id="albumDelete" type="button" class="ghost danger"><svg class="ico"><use href="#i-trash"/></svg><span>delete album</span></button>
+  </div>
+  <div id="albumGrid" aria-busy="true" hidden></div>
+</dialog>
+
+<nav id="mobileBar" hidden>
+  <button id="mobileHome" type="button" aria-current="page"><svg class="ico"><use href="#i-home"/></svg><span>feed</span></button>
+  <button id="mobileFriends" type="button" hidden><svg class="ico"><use href="#i-friends"/></svg><span>friends</span></button>
+  <button id="mobileAlbums" type="button" hidden><svg class="ico"><use href="#i-album"/></svg><span>albums</span></button>
+  <button id="mobileUpload" type="button" aria-label="new post"><svg class="ico"><use href="#i-plus"/></svg></button>
+  <button id="mobileInvite" type="button" hidden><svg class="ico"><use href="#i-user-plus"/></svg><span>invite</span></button>
+  <button id="mobileProfile" type="button"><svg class="ico"><use href="#i-user"/></svg><span>profile</span></button>
+</nav>
+
+<script src="/app.js" type="module"></script>
+<!-- build 1798696093433 --></body>
+</html>

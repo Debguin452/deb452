@@ -24,6 +24,8 @@ void main(){
   float x=abs(Q.x),front=smoothstep(.02,.14,Q.z);
   float white=max(spot((vec2(x-.21,Q.y-.56))/vec2(.3,.32)),spot(vec2(Q.x,Q.y-.34)/vec2(.45,.25)));
   white=max(white,spot(vec2(Q.x,Q.y+.46)/vec2(.6,.6)))*front;
+  white*=1.-(1.-smoothstep(-.008,.008,x-(Q.y-.47)*.24))*step(.47,Q.y);
+  white*=smoothstep(.026,.044,abs(Q.y-.13-.22*x*x));
   c=mix(c,vec3(1.,.955,.9)-.025*smoothstep(0.,-1.,Q.y),white);
   c=mix(c,vec3(1.,.6,.58),.55*spot(vec2(x-.37,Q.y-.36)/vec2(.085,.05))*front);}
  if(A<1.){gl_FragColor=vec4(0,0,0,1)*A*pow(abs(n.z),4.);return;}
@@ -254,11 +256,11 @@ function render(pose, px) {
   }
   const gape = pose.mouth;
   if (gape > .05) {
-    part('ball', [.5, .1, .12], [0, y(.335 - gape * .035), .565], [.095, .015 + gape * .055, .085]);
-    part('ball', [.98, .45, .45], [0, y(.318 - gape * .06), .61], [.055, .012 + gape * .016, .05]);
+    part('ball', [.5, .1, .12], [0, y(.385 - gape * .035), .565], [.095, .015 + gape * .055, .085]);
+    part('ball', [.98, .45, .45], [0, y(.368 - gape * .06), .61], [.055, .012 + gape * .016, .05]);
   }
-  part('beak', ORANGE, [0, y(.4), .565], [.165, .085, .215], { gloss: .5 });
-  part('beak', [.93, .45, .05], [0, y(.35 - gape * .085), .555], [.112, .038, .15], { gloss: .35, axes: [[1, 0, 0], [0, Math.cos(gape * .3), Math.sin(gape * .3)], [0, -Math.sin(gape * .3), Math.cos(gape * .3)]] });
+  part('beak', ORANGE, [0, y(.45), .565], [.165, .085, .215], { gloss: .5 });
+  part('beak', [.93, .45, .05], [0, y(.4 - gape * .085), .555], [.112, .038, .15], { gloss: .35, axes: [[1, 0, 0], [0, Math.cos(gape * .3), Math.sin(gape * .3)], [0, -Math.sin(gape * .3), Math.cos(gape * .3)]] });
 
   if (pose.photo > .01) {
     const k = pose.photo, py = y(-.66 + .22 * k);
@@ -395,7 +397,9 @@ function frame(now) {
     if (!el.isConnected) { hosts.delete(el); continue; }
     if (!el.offsetWidth || el.checkVisibility?.({ visibilityProperty: true, checkVisibilityCSS: true }) === false) continue;
     visible = true;
-    const busy = state.drag || now < state.dizzy || now - state.poked < 1500 || now - pointer.at < 800 || Number(el.dataset.walk);
+    // let scrolling have the whole frame budget
+    if (now - scrolledAt < 140 && el.classList.contains('is3d')) continue;
+    const busy = state.drag || now - state.poked < 1500;
     if (!busy && el.classList.contains('is3d') && now - state.last < 30) continue;
     draw(el, state, now);
     el.classList.add('is3d');
@@ -478,6 +482,9 @@ export function jump(el) {
   if (!still.matches) state.canvas.animate([0, -24, 0, -9, 0].map((v) => ({ translate: `0 ${v}%` })), { duration: 850, easing: 'ease-in-out' });
   wake();
 }
+
+let scrolledAt = -1e4;
+addEventListener('scroll', () => { scrolledAt = performance.now(); }, { passive: true, capture: true });
 
 export function portrait(px, aims = {}) {
   source.width = source.height = px;

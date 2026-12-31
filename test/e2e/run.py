@@ -94,7 +94,7 @@ try:
         check('profile header mascot is sleeping too', page.locator('#profilePip svg.pip-sleeping').count() == 1)
         page.screenshot(path='' + os.path.join(ASSETS, 'shots') + '/profile_empty.png')
         page.request.get(f'{BASE}/__delay?path=/api/photos&ms=0')
-        page.click('#profileClose'); page.wait_for_timeout(300)
+        page.go_back(); page.wait_for_timeout(300)
 
         page.locator('.friendRow', has_text='deb').click(); page.wait_for_selector('.profileThumb', timeout=8000); page.wait_for_timeout(900)
         check('profile grid shows the 4 posts', page.locator('.profileThumb').count() == 4, str(page.locator('.profileThumb').count()))
@@ -102,7 +102,7 @@ try:
         check('profile mascot is happy', page.locator('#profilePip svg.pip-happy').count() == 1)
         check('exact post count shown', '4 posts' in page.inner_text('#profilePostCount'))
         page.screenshot(path='' + os.path.join(ASSETS, 'shots') + '/profile_loaded.png')
-        page.click('#profileClose'); page.wait_for_timeout(300)
+        page.go_back(); page.wait_for_timeout(300)
 
         friends_loaded_before = True
         page.evaluate("1")
@@ -133,7 +133,7 @@ try:
             return w.locator('#storageMeter').is_visible() and 'free' in w.inner_text('#storageText')
         def album():
             w.click('#mobileAlbums'); w.fill('#newAlbumName', 'Trip'); w.press('#newAlbumName', 'Enter'); w.wait_for_timeout(1200)
-            return 'Trip' in w.inner_text('#albumsDialog')
+            return 'Trip' in w.inner_text('#albumsView')
         def archive():
             before = w.locator('.post').count()
             w.locator('.menuToggle').first.click(); w.locator('.menuArchive').first.click(); w.wait_for_timeout(1200)
@@ -184,7 +184,7 @@ try:
         page4.locator('.soundBadge').first.click(); page4.wait_for_timeout(300)
         page4.click('#mobileFriends'); page4.wait_for_selector('.friendRow', timeout=8000)
         page4.locator('.friendRow').first.click(); page4.wait_for_selector('.profileThumb', timeout=8000); page4.wait_for_timeout(500)
-        page4.click('#profileClose'); page4.click('#notifyBtn'); page4.wait_for_timeout(800)
+        page4.go_back(); page4.click('#notifyBtn'); page4.wait_for_timeout(800)
         page4.screenshot(path='' + os.path.join(ASSETS, 'shots') + '/notify_dialog.png')
         check('no CSP violations through feed, sound, friends, profile and notifications', not csp_msgs, '; '.join(csp_msgs)[:300])
         sw_ok = page4.evaluate("navigator.serviceWorker.getRegistration().then(r => !!r)")
