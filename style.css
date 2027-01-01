@@ -82,7 +82,7 @@ body > header {
 }
 header h1 { display: flex; align-items: center; gap: .55rem; font-size: 1.15rem; margin: 0; letter-spacing: .02em; }
 .logo { width: 1.7rem; height: 1.7rem; transition: rotate .5s var(--spring); }
-header h1:hover .logo { rotate: -12deg; }
+@media (hover: hover) { header h1:hover .logo { rotate: -12deg; } }
 #status { margin-inline-start: auto; font-size: .78rem; opacity: .65; max-width: 36vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 header button { margin-inline-start: 0; }
 
@@ -120,12 +120,12 @@ button {
   cursor: pointer;
   transition: transform .2s var(--spring), background-color .2s ease, box-shadow .2s ease;
 }
-button:hover { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+@media (hover: hover) { button:hover { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); } }
 button:active { transform: scale(.94); }
 button:disabled { opacity: .6; cursor: progress; }
 button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 button.ghost { background: transparent; border-color: transparent; padding: .4rem .7rem; font-size: .88rem; }
-button.ghost:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+@media (hover: hover) { button.ghost:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); } }
 button.primary, button[type="submit"] {
   background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 650;
 }
@@ -206,7 +206,7 @@ menu { display: flex; gap: .5rem; padding: 0; margin: 1rem 0 0; list-style: none
 #viewerBody img.panning, #viewerBody video.panning { cursor: grabbing; }
 #inviteDialog { position: relative; max-width: 26rem; width: 90vw; }
 #inviteClose { position: absolute; top: .8rem; inset-inline-end: .8rem; border: 0; background: none; opacity: .5; cursor: pointer; }
-#inviteClose:hover { opacity: 1; }
+@media (hover: hover) { #inviteClose:hover { opacity: 1; } }
 .inviteLinkRow { display: flex; gap: .5rem; align-items: center; }
 .inviteLinkRow input {
   flex: 1; padding: .6rem .7rem; border-radius: .6rem; border: 1px solid rgba(0,0,0,.15);
@@ -228,7 +228,7 @@ menu { display: flex; gap: .5rem; padding: 0; margin: 1rem 0 0; list-style: none
   background: rgba(255,255,255,.14); color: #fff; border-color: transparent;
   backdrop-filter: blur(8px);
 }
-#viewerClose:hover { rotate: 90deg; background: rgba(255,255,255,.26); }
+@media (hover: hover) { #viewerClose:hover { rotate: 90deg; background: rgba(255,255,255,.26); } }
 #viewerClose { transition: rotate .3s var(--spring), transform .2s var(--spring), background-color .2s ease; }
 
 /* Full post detail view (photo/video + caption + love/comments), reached
@@ -250,14 +250,14 @@ menu { display: flex; gap: .5rem; padding: 0; margin: 1rem 0 0; list-style: none
   background: rgba(255,255,255,.14); color: #fff; border-color: transparent; backdrop-filter: blur(8px);
   transition: rotate .3s var(--spring), background-color .2s ease;
 }
-#postViewerClose:hover { rotate: 90deg; background: rgba(255,255,255,.26); }
+@media (hover: hover) { #postViewerClose:hover { rotate: 90deg; background: rgba(255,255,255,.26); } }
 .postViewerNav {
   position: absolute; top: 50%; translate: 0 -50%; z-index: 2;
   width: 2.6rem; height: 2.6rem; padding: 0; border-radius: 50%;
   display: grid; place-items: center; background: rgba(255,255,255,.14); color: #fff; border-color: transparent;
   backdrop-filter: blur(8px); transition: background-color .2s ease, opacity .2s ease;
 }
-.postViewerNav:hover { background: rgba(255,255,255,.26); }
+@media (hover: hover) { .postViewerNav:hover { background: rgba(255,255,255,.26); } }
 .postViewerNav.prev { left: .6rem; }
 .postViewerNav.next { right: .6rem; }
 .postViewerNav[hidden] { display: none; }
@@ -267,7 +267,7 @@ menu { display: flex; gap: .5rem; padding: 0; margin: 1rem 0 0; list-style: none
 #memories h3 .ico { color: var(--accent-ink); }
 #memoriesReel { display: flex; gap: .85rem; overflow-x: auto; padding: .15rem .15rem .5rem; scrollbar-width: none; scroll-snap-type: x proximity; }
 .memoryItem { all: unset; flex: 0 0 auto; width: 4.6rem; text-align: center; cursor: pointer; scroll-snap-align: start; transition: transform .25s var(--spring); }
-.memoryItem:hover { transform: translateY(-3px); }
+@media (hover: hover) { .memoryItem:hover { transform: translateY(-3px); } }
 .memoryItem:active { transform: scale(.94); }
 .memoryItem img, .memoryItem video {
   width: 4.6rem; height: 4.6rem; object-fit: cover; border-radius: 50%; display: block;
@@ -292,8 +292,8 @@ menu { display: flex; gap: .5rem; padding: 0; margin: 1rem 0 0; list-style: none
   animation: fabIn .6s var(--spring) both .2s;
 }
 #fab .ico { width: 1.7rem; height: 1.7rem; stroke-width: 2.4; transition: rotate .35s var(--spring); }
-#fab:hover .ico { rotate: 90deg; }
-#fab:hover { background: color-mix(in srgb, var(--accent) 88%, white); }
+@media (hover: hover) { #fab:hover .ico { rotate: 90deg; } }
+@media (hover: hover) { #fab:hover { background: color-mix(in srgb, var(--accent) 88%, white); } }
 @keyframes fabIn { from { scale: 0; rotate: -90deg; } to { scale: 1; rotate: 0deg; } }
 #composeDialog { width: min(430px, 92vw); }
 #composeDialog menu { justify-content: flex-end; }
@@ -308,7 +308,7 @@ search { display: block; margin: 1rem; }
 }
 #dropLabel .ico { color: var(--accent-ink); animation: bob 2.4s ease-in-out infinite; }
 #dropLabel small { opacity: .6; font-size: .75rem; }
-#dropLabel:hover { border-color: var(--accent); }
+@media (hover: hover) { #dropLabel:hover { border-color: var(--accent); } }
 #dropLabel:has(input:focus-visible) { outline: 3px solid var(--accent); }
 #dropLabel.dragging { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); transform: scale(1.02); }
 #dropLabel input { position: absolute; width: 1px; height: 1px; opacity: 0; }
@@ -324,7 +324,7 @@ search { display: block; margin: 1rem; }
 .queueThumb { width: 3rem; height: 3rem; border-radius: 10px; object-fit: cover; flex: none; background: var(--surface); }
 .queueCaption { flex: 1; min-width: 0; }
 .queueRemove { all: unset; cursor: pointer; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; flex: none; }
-.queueRemove:hover { background: var(--surface); }
+@media (hover: hover) { .queueRemove:hover { background: var(--surface); } }
 .queueRemove .ico { width: 1.2rem; height: 1.2rem; }
 
 #feed { max-width: 480px; margin: 0 auto; display: grid; gap: 1.6rem; padding: 0 0 2rem; }
@@ -340,7 +340,7 @@ search { display: block; margin: 1rem; }
   font-size: .85rem; font-weight: 700; text-transform: uppercase;
   transition: scale .25s var(--spring);
 }
-.postHead .who:hover::before { scale: 1.12; }
+@media (hover: hover) { .postHead .who:hover::before { scale: 1.12; } }
 .postHead .when { margin-inline-start: auto; font-size: .75rem; opacity: .6; }
 .postMenu { position: relative; margin-inline-start: .35rem; }
 .menuToggle { display: inline-flex; padding: .3rem; border: 0; background: none; opacity: .5; cursor: pointer; border-radius: 50%; }
@@ -355,7 +355,7 @@ search { display: block; margin: 1rem; }
   display: flex; align-items: center; gap: .6rem; padding: .55rem .7rem; border: 0; background: none;
   text-align: start; border-radius: .45rem; cursor: pointer; font-size: .9rem;
 }
-.menuItem:hover { background: rgba(0,0,0,.06); }
+@media (hover: hover) { .menuItem:hover { background: rgba(0,0,0,.06); } }
 .menuItem.menuDelete { color: #c0392b; }
 .captionEditForm { display: flex; gap: .4rem; padding: .2rem 0; }
 .captionEditForm input { flex: 1; padding: .4rem .6rem; border-radius: .5rem; border: 1px solid rgba(0,0,0,.15); font: inherit; }
@@ -379,7 +379,7 @@ search { display: block; margin: 1rem; }
   display: flex; align-items: center; gap: .8rem; width: 100%; padding: .7rem .8rem; border: 0;
   background: var(--surface); border-radius: var(--radius); cursor: pointer; text-align: start; font: inherit; color: inherit;
 }
-.friendRow:hover { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+@media (hover: hover) { .friendRow:hover { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); } }
 .friendRow .avatar {
   width: 2.6rem; height: 2.6rem; border-radius: 50%; display: grid; place-items: center; flex: none;
   background: var(--accent); color: var(--on-accent); font-weight: 700; text-transform: uppercase;
@@ -482,7 +482,7 @@ search { display: block; margin: 1rem; }
   text-align: center; background: var(--surface); border-radius: 16px; padding: .7rem .6rem .9rem;
   transition: transform .2s var(--spring), background-color .2s ease;
 }
-.albumCard:hover { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+@media (hover: hover) { .albumCard:hover { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); } }
 .albumCard:active { transform: scale(.97); }
 .albumCover {
   aspect-ratio: 1; width: 100%; border-radius: 12px; overflow: hidden; background: var(--bg);
@@ -533,7 +533,7 @@ search { display: block; margin: 1rem; }
   all: unset; width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: .5rem; cursor: pointer;
   padding: .55rem .7rem; border-radius: 12px; background: var(--surface); font-size: .88rem;
 }
-#bulkAlbumList button:hover { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+@media (hover: hover) { #bulkAlbumList button:hover { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); } }
 #bulkNewAlbumForm { display: flex; gap: .5rem; }
 #bulkNewAlbumForm input { flex: 1; }
 
@@ -615,7 +615,7 @@ search { display: block; margin: 1rem; }
   cursor: pointer; font-size: .95rem; padding: .3rem .4rem; border-radius: 12px;
   transition: transform .2s var(--spring), background-color .2s ease;
 }
-.loveBtn:hover, .commentToggle:hover, .shareBtn:hover, .saveBtn:hover { background: var(--surface); }
+@media (hover: hover) { .loveBtn:hover, .commentToggle:hover, .shareBtn:hover, .saveBtn:hover { background: var(--surface); } }
 .loveBtn:active, .commentToggle:active, .shareBtn:active, .saveBtn:active { transform: scale(.9); }
 .loveBtn:focus-visible, .commentToggle:focus-visible, .shareBtn:focus-visible, .saveBtn:focus-visible { outline: 3px solid var(--accent); }
 .loveBtn .ico, .commentToggle .ico, .shareBtn .ico, .saveBtn .ico { width: 1.55rem; height: 1.55rem; }
@@ -721,7 +721,7 @@ search { display: block; margin: 1rem; }
 }
 
 .btn { font: inherit; display: inline-flex; align-items: center; justify-content: center; gap: .45rem; border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 999px; padding: .5rem 1rem; text-decoration: none; cursor: pointer; transition: transform .2s var(--spring), background-color .2s ease; }
-.btn:hover { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+@media (hover: hover) { .btn:hover { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); } }
 .btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 650; }
 .feedState .btn { margin-top: .5rem; }
 
@@ -767,7 +767,7 @@ button.iconOnly { padding: .45rem; border-radius: 50%; }
   display: grid; place-items: center; border: 1px solid rgba(255,255,255,.18); background: rgba(20,18,28,.62); color: #fff; backdrop-filter: blur(8px);
   transition: transform .25s var(--spring), background-color .2s ease;
 }
-.soundBadge:hover { background: rgba(20,18,28,.8); }
+@media (hover: hover) { .soundBadge:hover { background: rgba(20,18,28,.8); } }
 .soundBadge:active { transform: scale(.88); }
 .soundBadge .ico { width: 1.25rem; height: 1.25rem; grid-area: 1 / 1; transition: opacity .2s ease, scale .25s var(--spring); }
 .soundBadge .icoLoud { opacity: 0; scale: .6; }
@@ -889,7 +889,6 @@ code, kbd, pre, small, b, strong, em, i, meter { font-family: var(--serif); }
 .postMedia img, .postMedia video { transform-origin: 0 0; }
 .postMedia.pinching img, .postMedia.pinching video { transition: none; }
 #savedTabs:has(> button:only-child) { display: none; }
-.loveFly { position: absolute; left: 50%; top: 100%; z-index: 3; color: #ff4d6d; font-size: 1.4rem; line-height: 1; pointer-events: none; }
 @media (max-width: 640px) {
   #mobileBar button.picked, #mobileBar button[aria-current="page"] { color: var(--accent); opacity: 1; }
   #mobileBar:has(#mobileFriends[hidden]) #mobileUpload { position: static; width: 3.2rem; height: 3.2rem; }
@@ -955,15 +954,40 @@ body.roaming :is(.mascot, .uploadPip, .profilePip, .notifyPip, .friendsPip):not(
 #albumsBack { margin: .5rem var(--gutter) 0; border: 0; background: var(--surface); }
 .profilePip { margin-inline: auto; }
 .loveBtn { position: relative; overflow: visible; }
-.loveBtn .loveFly { position: absolute; left: 1.1rem; top: 50%; color: var(--accent); font-size: 1rem; line-height: 1; pointer-events: none; }
 /* choosing posts: one tidy action bar takes the place of the navigation */
 body:has(#profileView:not([hidden]) #profileSelectionBar:not([hidden])) :is(#mobileBar, .roamPip) { display: none; }
 #profileSelectionBar:not([hidden]) { position: fixed; inset: auto 0 0 0; z-index: 30; display: grid; grid-template-columns: repeat(4, 1fr); gap: .25rem; margin: 0; padding: .5rem .5rem calc(.5rem + env(safe-area-inset-bottom)); background: var(--bg); border: 0; border-top: 1px solid var(--surface); border-radius: 0; }
 #profileSelectionCount { grid-column: 1 / -1; text-align: center; font-size: .85rem; }
 #profileSelectionBar button { display: grid; justify-items: center; align-content: center; gap: .2rem; min-width: 0; min-height: 3.4rem; margin: 0; padding: .25rem; border: 0; border-radius: .8rem; background: var(--surface); font-size: .75rem; line-height: 1.1; }
 #profileView:has(#profileSelectionBar:not([hidden])) { padding-bottom: 8rem; }
-.profileThumb { content-visibility: auto; contain-intrinsic-size: auto 130px; }
 /* phones: live blur behind bars is what makes scrolling stutter */
 @media (pointer: coarse) { *, *::before, *::after, dialog::backdrop { backdrop-filter: none !important; } nav#mobileBar, body > header { background: var(--bg); } }
 .roamPip { will-change: translate; }
 .roamPip { top: auto; bottom: 0; }
+
+.postMedia { position: relative; }
+.loveFly { position: absolute; left: 50%; top: 50%; z-index: 3; pointer-events: none; color: var(--accent); }
+.loveFly svg { display: block; width: 100%; height: 100%; fill: var(--accent); stroke: var(--accent); }
+#profileTabs button { flex: 1 0 5.75rem; height: 2.25rem; min-height: 0; padding: 0 .75rem; font-size: .85rem; }
+body.roaming .profilePip { display: none; }
+
+#profileTabs { gap: .3rem; padding-inline: .6rem; }
+#profileTabs button { flex: 1 1 0; min-width: max-content; padding: 0 .3rem; font-size: .8rem; }
+/* the still Pips are hidden while he roams, so don't leave their empty space behind */
+body.roaming .feedState .mascot { display: none; }
+#notifyDialog menu, #loginDialog menu, #registerDialog menu, #settingsDialog menu { justify-content: flex-end; }
+
+.roamPip.shy { visibility: hidden; }
+header h1 { cursor: pointer; }
+#profileHead { position: relative; }
+#profileBack { position: absolute; left: var(--gutter, 1rem); top: 1rem; width: 2.6rem; height: 2.6rem; padding: 0; border: 0; border-radius: 50%; background: var(--surface); display: grid; place-items: center; }
+#profileBack[hidden] { display: none; }
+/* photo viewers cover the page properly, with or without blur */
+#viewer::backdrop { background: rgba(8,8,10,.95); }
+#postViewer { background: rgba(10,10,14,.97); }
+.postViewerNav { top: auto; translate: none; bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); }
+/* messages drop in under the header instead of over the app's name */
+#toast { top: calc(env(safe-area-inset-top, 0px) + 4.4rem); translate: -50% calc(-100% - 8rem); }
+#toast.show { translate: -50% 0; }
+.albumCard .albumCover { display: grid; place-items: center; opacity: 1; }
+div:has(> #albumRename) { justify-content: flex-start; padding-inline: var(--gutter, 1rem); }

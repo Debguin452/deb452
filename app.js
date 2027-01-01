@@ -297,11 +297,13 @@ function renderView(view) {
   fab.hidden = !onFeed;
   const mine = view !== 'profile' || history.state?.arg === me;
   for (const [button, name] of [[mobileHome, 'feed'], [mobileFriends, 'friends'], [mobileAlbums, 'albums'], [mobileProfile, 'profile']]) {
-    const on = name === view && mine;
+    // someone else's profile belongs to the friends tab
+    const on = mine ? name === view : name === 'friends';
     button.setAttribute('aria-current', on ? 'page' : 'false');
     button.classList.toggle('picked', on);
   }
-  if (from !== view) window.scrollTo(0, onFeed ? feedScroll ?? firstPostTop() : 0);
+  // another person's profile is a new page too, so it starts at the top
+  if (from !== view || view === 'profile') window.scrollTo(0, onFeed ? feedScroll ?? firstPostTop() : 0);
 }
 
 function showAppView(view, arg = null) {
@@ -318,6 +320,13 @@ function showAppView(view, arg = null) {
 }
 
 mobileHome.addEventListener('click', () => showAppView('feed'));
+$('#profileBack').addEventListener('click', () => history.back());
+// the wordmark is the way home, also where there is no bottom bar
+const wordmark = $('header h1');
+wordmark.tabIndex = 0;
+const goFeed = () => { if (!app.hidden) showAppView('feed'); };
+wordmark.addEventListener('click', goFeed);
+wordmark.addEventListener('keydown', (e) => { if (e.key === 'Enter') goFeed(); });
 mobileFriends.addEventListener('click', () => showAppView('friends'));
 mobileAlbums.addEventListener('click', () => openAlbums());
 friendsBtn.addEventListener('click', () => showAppView('friends'));
@@ -398,6 +407,16 @@ async function loadFriends() {
 // main feed's ranking/cursor state, reusing the same /api/photos?user=
 // endpoint the old feed-filter used to call directly.
 let profileState = null;
+// a page that does not fill the screen must still lead to the next one
+function rearmPaging() {
+  requestAnimationFrame(() => {
+    for (const [observer, id] of [[profileSentinelObserver, '#profileSentinel'], [savedSentinelObserver, '#savedSentinel'], [archivedSentinelObserver, '#archivedSentinel'], [feedSentinelObserver, '#feedSentinel']]) {
+      observer.unobserve($(id));
+      observer.observe($(id));
+    }
+  });
+}
+
 const profileSentinelObserver = new IntersectionObserver((entries) => {
   if (entries[0].isIntersecting && profileState && profileState.cursor && !profileState.loading) loadProfilePage();
 }, { rootMargin: '600px 0px' });
@@ -409,6 +428,7 @@ function showProfileSkeletons(count = 9) {
 
 function openProfile(user) {
   showAppView('profile', user);
+  $('#profileBack').hidden = user === me;
   const initial = $('#profileInitial');
   initial.textContent = user.charAt(0);
   $('#profileName').textContent = user;
@@ -484,10 +504,11 @@ function buildGridThumb(item, itemsArray, index) {
   if (item.kind === 'video') {
     thumb.innerHTML = `<video src="${src}#t=0.1" muted playsinline preload="metadata"></video><span class="videoMark" role="img" aria-label="video"><svg class="ico"><use href="#i-video"/></svg></span>${stats}`;
   } else {
-    thumb.innerHTML = `<img src="${src}" alt="${escapeHtml(item.caption || '')}" loading="lazy">${stats}`;
+    thumb.innerHTML = `<img src="${src}/thumb" decoding="async" alt="${escapeHtml(item.caption || '')}" loading="lazy">${stats}`;
   }
   thumb.insertAdjacentHTML('beforeend', '<span class="selectMark"><svg class="ico"><use href="#i-check"/></svg></span>');
   const el = thumb.querySelector('img, video');
+  if (el.tagName === 'IMG') el.addEventListener('error', () => { el.src = src; }, { once: true });
   el.addEventListener('contextmenu', (e) => e.preventDefault());
   el.addEventListener('dragstart', (e) => e.preventDefault());
 
@@ -583,6 +604,7 @@ async function loadProfilePage(first = false) {
     profileGrid.appendChild(buildGridThumb(item, profileState.items, itemIndex));
   }
   state.cursor = data.nextCursor;
+  rearmPaging();
   if (first) {
     if (!data.nextCursor) $('#profilePostCount').textContent = `${data.items.length} post${data.items.length === 1 ? '' : 's'}`;
     setPip($('#profilePip'), data.items.length ? 'happy' : 'sleeping');
@@ -690,6 +712,7 @@ async function loadSavedPage(first = false) {
     savedGrid.appendChild(buildGridThumb(item, state.items, itemIndex));
   }
   state.cursor = data.nextCursor;
+  rearmPaging();
   if (first && !data.items.length) {
     savedGrid.replaceChildren(buildState({
       expression: 'sleeping', title: 'nothing saved here yet',
@@ -976,6 +999,7 @@ async function loadArchivedPage(first = false) {
     archivedGrid.appendChild(thumb);
   }
   state.cursor = data.nextCursor;
+  rearmPaging();
   if (first && !data.items.length) {
     archivedGrid.replaceChildren(buildState({
       expression: 'sleeping', title: 'nothing archived',
@@ -1261,8 +1285,8 @@ async function loadAlbumsList() {
     albumsList.appendChild(buildState({
       expression: 'sleeping', title: 'no albums yet',
       text: albumsOwnerFilter
-        ? (albumsOwnerFilter === me ? 'Make one below to start collecting posts together.' : `${albumsOwnerFilter} hasn\u2019t made any albums yet.`)
-        : 'Make one below \u2014 albums are shared, so everyone can see what\u2019s in them.',
+        ? (albumsOwnerFilter === me ? 'Make one above to start collecting posts together.' : `${albumsOwnerFilter} hasn\u2019t made any albums yet.`)
+        : 'Make one above \u2014 albums are shared, so everyone can see what\u2019s in them.',
     }));
     return;
   }
@@ -1610,6 +1634,7 @@ async function loadMore(first = false) {
   const startIndex = feed.querySelectorAll('.post').length;
   data.items.forEach((item, i) => renderPost(item, { index: first ? i : 0, eager: startIndex + i < 3 }));
   cursor = data.nextCursor;
+  rearmPaging();
 
   if (!feed.querySelector('.post')) {
     const filtered = !!filter.month;
@@ -1930,7 +1955,7 @@ async function toggleLove(id, btn) {
   const was = btn.getAttribute('aria-pressed') === 'true';
   const count = Number(btn.querySelector('.loveCount').textContent) || 0;
   setLove(btn, !was, Math.max(0, count + (was ? -1 : 1)));
-  if (!was) { burstHeart(btn); pluck(); }
+  if (!was) { burstHeart(btn.closest('.post')?.querySelector('.postMedia') || btn); pluck(); }
   btn.disabled = true;
   try {
     const r = await fetch(`/api/media/${id}/love`, { method: 'POST' });
@@ -1951,19 +1976,24 @@ function loveOnDoubleTap(id, btn, media) {
   else toggleLove(id, btn);
 }
 
-function burstHeart(button) {
-  if (!button || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  for (let i = 0; i < 8; i++) {
-    const spark = document.createElement('span');
-    spark.className = 'loveFly';
-    spark.textContent = '\u2665';
-    button.append(spark);
-    const angle = i / 8 * Math.PI * 2, reach = i % 2 ? 26 : 38;
-    spark.animate([
-      { transform: 'translate(-50%, -50%) scale(.3)', opacity: 1 },
-      { transform: `translate(calc(-50% + ${Math.cos(angle) * reach}px), calc(-50% + ${Math.sin(angle) * reach}px)) scale(1)`, opacity: 1, offset: .6 },
-      { transform: `translate(calc(-50% + ${Math.cos(angle) * reach * 1.25}px), calc(-50% + ${Math.sin(angle) * reach * 1.25}px)) scale(.2)`, opacity: 0 },
-    ], { duration: 550, easing: 'cubic-bezier(.2,.8,.3,1)' }).onfinish = () => spark.remove();
+function burstHeart(target) {
+  if (!target || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const fly = (size, frames, duration) => {
+    const heart = document.createElement('span');
+    heart.className = 'loveFly';
+    heart.innerHTML = '<svg viewBox="0 0 24 24"><use href="#i-heart"/></svg>';
+    heart.style.width = heart.style.height = `${size}px`;
+    target.append(heart);
+    // ease only the pop: easing the whole timeline would fade the heart almost at once
+    frames[0].easing = 'cubic-bezier(.2,.8,.3,1)';
+    heart.animate(frames, { duration, fill: 'forwards' }).onfinish = () => heart.remove();
+  };
+  const at = (x, y, scale) => `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${scale})`;
+  fly(96, [{ transform: at(0, 0, .2), opacity: 1 }, { transform: at(0, 0, 1.2), opacity: 1, offset: .35 }, { transform: at(0, 0, 1), opacity: 1, offset: .65 }, { transform: at(0, -18, .7), opacity: 0 }], 800);
+  for (let i = 0; i < 10; i++) {
+    const angle = i / 10 * Math.PI * 2, reach = i % 2 ? 70 : 105;
+    const x = Math.cos(angle) * reach, y = Math.sin(angle) * reach;
+    fly(i % 2 ? 18 : 26, [{ transform: at(0, 0, .3), opacity: 1 }, { transform: at(x, y, 1), opacity: 1, offset: .65 }, { transform: at(x * 1.2, y * 1.2, .2), opacity: 0 }], 700);
   }
 }
 

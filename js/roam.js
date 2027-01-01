@@ -17,14 +17,12 @@ const floor = () => Math.min(innerHeight, box().bottom) - SIZE + 6;
 const clampX = (v, w = size) => Math.max(box().left, Math.min(box().right - w, v));
 
 function goal() {
-  if (field?.isConnected) {
-    const r = field.getBoundingClientRect();
-    return { x: clampX(r.right - SIZE), y: r.top - SIZE + 8, w: SIZE };
-  }
   const b = perch && shown(perch) ? perch.getBoundingClientRect() : null;
   if (b && perch.matches(SPOTS)) return { x: b.left, y: b.top, w: b.width };
   if (b) return { x: clampX(b.left + b.width / 2 - SIZE / 2), y: b.top - SIZE + 8, w: SIZE };
-  return { x: clampX(target), y: floor(), w: SIZE };
+  const button = plus()?.getBoundingClientRect();
+  const limit = button ? button.left - SIZE + 6 : Infinity;
+  return { x: Math.min(clampX(target, SIZE), limit), y: floor(), w: SIZE };
 }
 
 // mostly he strolls along the bar; now and then he climbs the + button or plays
@@ -38,7 +36,8 @@ function next(now) {
   const button = plus();
   perch = button && button !== perch && dice < .3 ? button : null;
   const { left, right } = box();
-  const span = right - left - SIZE;
+  const end = button ? Math.min(right, button.getBoundingClientRect().left + 6) : right;
+  const span = end - left - SIZE;
   // always a real walk: at least a third of the bar away from where he stands
   target = left + ((x - left + span * (.33 + Math.random() * .34)) % span);
 }
@@ -72,6 +71,7 @@ function step(now) {
     document.body.classList.toggle('roaming', signedIn);
     welcome = signedIn && enter();
     el.hidden = !welcome;
+    el.classList.toggle('shy', !!field?.isConnected && field.getBoundingClientRect().bottom > floor() - 8);
     // hung from the bottom edge like the bar itself, so the browser keeps the two together between frames
     el.style.bottom = `${(document.querySelector('#mobileBar')?.offsetHeight || 4) - 6}px`;
   }

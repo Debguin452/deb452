@@ -173,6 +173,7 @@
 
   <section id="profileView" hidden aria-label="profile">
   <header id="profileHead">
+    <button id="profileBack" type="button" aria-label="back" hidden><svg class="ico"><use href="#i-chevron-left"/></svg></button>
     <data id="profileInitial"></data>
     <h2 id="profileName"></h2>
     <p id="profilePostCount"></p>
@@ -294,7 +295,7 @@
     <label for="file" id="dropLabel">
       <svg class="ico big"><use href="#i-upload"/></svg>
       <span>drop or choose photos / videos</span>
-      <small>up to 300MB, nothing re-encoded</small>
+      <small>up to 300MB, photos are saved as WebP</small>
       <input id="file" type="file" accept="image/*,video/*" multiple>
     </label>
     <ul id="uploadQueue" hidden></ul>

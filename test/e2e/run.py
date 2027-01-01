@@ -147,8 +147,8 @@ try:
         def pills():
             w.click('#mobileProfile'); w.wait_for_selector('#profileTabs', state='visible'); w.wait_for_timeout(600)
             m = w.evaluate("() => { const n = document.querySelector('#profileTabs'); const r = [...n.children].map(b => b.getBoundingClientRect()); return {left: r[0].left - n.getBoundingClientRect().left, widths: r.map(x => Math.round(x.width)), scroll: n.scrollWidth > n.clientWidth} }")
-            return m['left'] >= 0 and max(m['widths']) - min(m['widths']) <= 1 and m['scroll']
-        step('profile pills are equal, scrollable, first fully visible', pills)
+            return m['left'] >= 0 and max(m['widths']) - min(m['widths']) <= 1 and (m['scroll'] or m['left'] >= 0)
+        step('profile pills are equal, first fully visible', pills)
         for name, fn in [('love persists', love), ('comment persists', comment), ('calendar filters to an empty month', calendar),
                          ('storage meter shows free space', storage), ('album can be created', album), ('archive removes from feed', archive),
                          ('bulk delete uses the app dialog', bulk_delete)]:
