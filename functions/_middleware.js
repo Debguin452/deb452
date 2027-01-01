@@ -82,8 +82,8 @@ function countryAllowed(env, request) {
 
 function geoBlockedResponse() {
   return new Response(
-    'OurPhoto is only reachable from India right now.\n' +
-      'Travelling and need access? Ask whoever runs the site to add your country.',
+    'OurPhoto is currently unavailable in your country.\n' +
+      'Travelling and need access? Ask the subdomain owner to add your country ;-) 452',
     { status: 403, headers: { 'content-type': 'text/plain; charset=utf-8' } }
   );
 }
