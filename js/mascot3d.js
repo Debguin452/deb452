@@ -22,10 +22,14 @@ void main(){
  vec3 n=normalize(N),c=C;
  if(P>.5){
   float x=abs(Q.x),front=smoothstep(.02,.14,Q.z);
-  float white=max(spot((vec2(x-.21,Q.y-.56))/vec2(.3,.32)),spot(vec2(Q.x,Q.y-.34)/vec2(.45,.25)));
-  white=max(white,spot(vec2(Q.x,Q.y+.46)/vec2(.6,.6)))*front;
-  white*=1.-(1.-smoothstep(-.008,.008,x-(Q.y-.47)*.24))*step(.47,Q.y);
-  white*=smoothstep(.026,.044,abs(Q.y-.13-.22*x*x));
+  float lobes=spot((vec2(x-.21,Q.y-.56))/vec2(.3,.32));
+  vec2 j=vec2(x/.5,(Q.y-.5)/.45);j=abs(j);
+  float jaw=(1.-smoothstep(.975,1.025,pow(j.x*j.x*j.x+j.y*j.y*j.y,.3333)))*(1.-step(.56,Q.y));
+  float head=max(lobes,jaw)*smoothstep(-.006,.006,Q.y-.15-1.3*x*x*x);
+  float notch=.045+.07*pow(clamp((Q.y-.56)/.32,0.,1.),3.);
+  head*=1.-(1.-smoothstep(notch-.008,notch+.008,x))*step(.47,Q.y);
+  float belly=spot(vec2(Q.x,Q.y+.46)/vec2(.6,.6))*(1.-smoothstep(-.006,.006,Q.y-.095+3.4*x*x*x*x));
+  float white=max(head,belly)*front;
   c=mix(c,vec3(1.,.955,.9)-.025*smoothstep(0.,-1.,Q.y),white);
   vec2 nose=(Q.xy-vec2(0.,.4))/vec2(.21,.13),side=(vec2(x,Q.y)-vec2(.4,.6))/vec2(.15,.22),socket=(vec2(x,Q.y)-vec2(.21,.57))/vec2(.17,.19);
   float shade=.55*exp(-dot(nose,nose)*1.4)+.6*exp(-dot(side,side)*1.5)+.3*exp(-dot(socket,socket)*1.8);
@@ -142,7 +146,8 @@ const meshes = {
   beak: shape(36, 24, (u, v) => {
     const [x, y, z] = round(u, v), tip = Math.max(0, z);
     const taper = 1 - .72 * tip ** 1.6;
-    return [x * taper, (y > 0 ? y * (1 - .3 * tip) : y * .55) * (1 - .45 * tip) - .26 * tip ** 3, z + .12 * tip ** 4];
+    const crest = y > 0 ? Math.exp(-x * x / .11) * (1 - tip) : 0;
+    return [x * taper, (y > 0 ? y * (1 - .3 * tip) * (1 + .95 * crest) : y * .55) * (1 - .45 * tip) - .26 * tip ** 3, z + .12 * tip ** 4 - .2 * crest * Math.max(0, y)];
   }),
   foot: shape(60, 20, (u, v) => {
     const [x, y, z] = round(u, v), toe = Math.max(0, z);

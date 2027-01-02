@@ -29,7 +29,7 @@ function loadServiceWorker({ windows = [], fetchImpl } = {}) {
     URL,
     caches: {
       open: async () => ({ addAll: async () => {}, put: async () => {}, match: async () => undefined }),
-      keys: async () => ['ourphoto-shell-old', 'deb452-shell-v3', 'ourphoto-icons-v4'],
+      keys: async () => ['ourphoto-shell-old', 'deb452-shell-v3', 'ourphoto-icons-v5'],
       delete: async (k) => { deleted.push(k); },
       match: async () => undefined,
     },
